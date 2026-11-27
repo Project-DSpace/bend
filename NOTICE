@@ -10,13 +10,15 @@ definitions.
 Files changed from upstream v2.0.39:
 
   NOTICE           added (this file)
+  README.md        added the section "Solidity output"
   bend2/comp.ts    added the section "Solidity" after the JS writer: the
                    writer sol_lib, its helpers and its runtime text;
                    file_book takes an optional handler for a foreign
                    definition (the default is the earlier behaviour);
                    node:crypto is imported
   bend2/main.ts    added the option --roots and the output case
-                   -o <out>.sol, which writes <out>.sol and <out>.sol.json
+                   -o <out>.sol, which writes <out>.sol and <out>.sol.json,
+                   and a line for them in the text of bend --help
   gates/repo.ts    raised the size cap of bend2/comp.ts from 66000 to 74000
                    and corrected the comment that states it; added allow
                    lines for NOTICE, gates/sol.ts and the files of tests/sol

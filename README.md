@@ -1,3 +1,4 @@
+<!-- Changed in this fork (see NOTICE): the section "Solidity output". -->
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="media/hero_dark.gif"><img src="media/hero.gif" width="560" alt="Bend: a fast language that blocks AI mistakes via proof"></picture></p>
 
 In the post-AGI economy, humans will eventually stop writing and reading code,
@@ -195,6 +196,48 @@ def add_zero(x):
       %add_zero(xp) : {1n+Nat.add(xp, 0n) == 1n+_ : Nat}
       {==}
 ```
+
+# Solidity output
+
+This fork adds one output to the compiler (see [NOTICE](NOTICE)). Upstream
+Bend does not have it.
+
+```bash
+bend file.bend -o out.sol --roots a,b
+```
+
+A root is the name of a definition, as the keys of `-o out.mjs` spell it. The
+command writes two files:
+
+- `out.sol`: a Solidity library with the name of the file. It holds a runtime
+  and one `internal pure` function for each definition that the roots reach.
+  Each parameter and each result is a `uint256`.
+- `out.sol.json`: the function's name and the types of the parameters and of
+  the result for each root, the layout of each datatype, and the sha256 of
+  `out.sol`.
+
+Each function is the twin of the function that `-o out.mjs` writes: for the
+same arguments it gives the same answer. Where the JavaScript throws, the
+function reverts: with `BendNatTooLarge()` for a `Nat` past 2^48-1, and with
+`BendUnreachable()` for a match with no arm.
+
+The command writes no file and stops with `sol: <definition>: <feature> is
+not supported` for: a closure or partial application, a foreign definition,
+IO, F32, a string or Char, an array, a U32, a lookup table (the JavaScript
+reads one, for example, for a `Nat` match whose arms are all constant `Nat`s),
+and a tail-call cycle of several definitions. With this output, `-o
+<name>.sol` no longer builds a binary of that name.
+
+The library checks no argument. The caller must make sure that a `Nat` is at
+most 2^53, that a `Bool` is 0 or 1, and that a value of a datatype has the
+layout that `out.sol.json` gives. The head of `out.sol` states these
+conditions. Two limits come from solc and the EVM: without via-IR, solc
+refuses a function that holds too many values at one time ("Stack too deep"),
+and a recursion that is not a loop reverts when the EVM stack is full.
+
+`bun gates/sol.ts` compares the two outputs on the cases of `tests/sol`
+through `forge test`. It needs bun and forge on PATH. The head of that file
+gives its other modes.
 
 # References
 
