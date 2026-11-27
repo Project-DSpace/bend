@@ -21,9 +21,11 @@
 //                                 word `js`: of -o x.js, else of -o x.mjs)
 //   --keep                        leave the temp folder in place
 //   --gas                         also measure each case's call (below)
-//   --bin <bend>                  run this bend, a binary built from this
-//                                 checkout (bun build --compile), in place
-//                                 of bend2/main.ts under bun
+//   --bin <bend>                  run this bend, a binary (bun build
+//                                 --compile), in place of bend2/main.ts
+//                                 under bun. Nothing shows that the binary
+//                                 was built from this checkout: the first
+//                                 line and the last line name it
 //
 // The bytes of a module depend on how the compiler itself runs: the
 // JavaScript runtime that it writes holds the text of some of the
@@ -33,7 +35,8 @@
 //
 // The last line is `PASS: n / n` and the exit code 0 only when every case
 // ran and matched; else each failure is named, the last line is `FAIL: p /
-// n` and the exit code is 1.
+// n` and the exit code is 1. With --bin, ` (bend: <the binary's path>)`
+// follows on that line.
 //
 // With --gas, each case that expects a value has one more test, which
 // builds the arguments, reads gasleft() before and after the root's call and
@@ -1279,7 +1282,7 @@ function verdict(outs: Out[]): never {
   depth_say(depths);
   const ok = total > 0 && pass === total && fails.length === 0;
   console.log((ok ? "PASS: " : "FAIL: ") + String(pass) + " / "
-    + String(total));
+    + String(total) + (BEND_BIN === null ? "" : " (bend: " + BEND_BIN + ")"));
   process.exit(ok ? 0 : 1);
 }
 
