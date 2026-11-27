@@ -20,6 +20,7 @@
 //                                 each line `<file.bend> <sha256>` (a third
 //                                 word `js`: of -o x.js, else of -o x.mjs)
 //   --keep                        leave the temp folder in place
+//   --gas                         also measure each case's call (below)
 //   --bin <bend>                  run this bend, a binary built from this
 //                                 checkout (bun build --compile), in place
 //                                 of bend2/main.ts under bun
@@ -33,6 +34,13 @@
 // The last line is `PASS: n / n` and the exit code 0 only when every case
 // ran and matched; else each failure is named, the last line is `FAIL: p /
 // n` and the exit code is 1.
+//
+// With --gas, each case that expects a value has one more test, which
+// builds the arguments, reads gasleft() before and after the root's call and
+// emits the difference: the gas of the library function alone, its arguments
+// already in memory, without a transaction's base cost and without the
+// decoding of calldata. The run prints one `gas case <n>` line for each
+// such case.
 //
 // A cases file is a JSON list of {"fn", "args", "expect", "depth"}, or
 // {"roots": [..], "cases": [..]} around that list: fn a root by its book
@@ -127,9 +135,10 @@ type Row = {
   text: string[];
   checks: string[];
   weight: number;
+  gas: boolean;
 };
 
-type Seen = { status: string; reason: string };
+type Seen = { status: string; reason: string; logs: unknown[] };
 
 type Depth = { name: string; fn: string; depth: number; ok: boolean };
 
@@ -155,6 +164,7 @@ type Opts = {
   same: string | null;
   bin: string | null;
   keep: boolean;
+  gas: boolean;
 };
 
 // Constants
@@ -230,9 +240,9 @@ const BEND_TIME = 5 * 60 * 1000;
 const FORGE_TIME = 15 * 60 * 1000;
 
 const USAGE = `usage:
-  bun gates/sol.ts [--keep] [--bin <bend>]
+  bun gates/sol.ts [--keep] [--gas] [--bin <bend>]
   bun gates/sol.ts --bend <file.bend> --roots <a,b> --cases <file.json> [--keep]
-    [--bin <bend>]
+    [--gas] [--bin <bend>]
   bun gates/sol.ts --same-js <list> [--keep] [--bin <bend>]
 `;
 
@@ -242,6 +252,9 @@ const USAGE = `usage:
 // The bend of --bin, or null for this checkout's bend2/main.ts under the bun
 // that runs the gate.
 let BEND_BIN: string | null = null;
+
+// Whether --gas asks for a measure of each case's call.
+let GAS = false;
 
 function bend(args: string[]): Promise<lib.Exec> {
   const [bin, head] = BEND_BIN === null ? [process.execPath, [MAIN]]
@@ -718,15 +731,22 @@ function sol_case(meta: Meta, at: number, c: Case, args: Value[],
       "    return;", "}", ...match.slice(1)]],
     ["test_d" + id, ["(bool ok, bytes memory out) = " + run, ...match]]]
     : [["test_c" + id, ["(bool ok, bytes memory out) = " + run, ...match]]];
+  // the measure of --gas: the arguments are built again, outside the measure
+  const gas = GAS && want.kind === "value";
+  const meter = !gas ? [] : ["function test_g" + id + "() external {",
+    ...[...g.built === 0 ? [] : ["uint256[] memory v = new uint256[]("
+      + String(g.built) + ");"], ...g.pre, "uint256 g = gasleft();",
+    "uint256 r = " + call + ";", "g -= gasleft();",
+    "emit BendGas(" + id + ", g, r);"].map((l) => "    " + l), "}", ""];
   const said = c.fn + "(" + args.map(value_show).join(", ") + ")";
   const text = ["// " + clip(said + (want.kind === "revert"
     ? " reverts with " + want.error : " = " + value_show(want.value))),
   "function case_" + id + "() external pure returns (uint256) {",
   ...body.map((l) => "    " + l), "}", "",
   ...tests.flatMap(([name, ls]) => ["function " + name + "() external view {",
-    ...ls.map((l) => "    " + l), "}", ""])];
+    ...ls.map((l) => "    " + l), "}", ""]), ...meter];
   return { at, fn: c.fn, call: clip(said), want, text, checks: g.checks,
-    weight: g.weight };
+    weight: g.weight + (gas ? g.built + 2 : 0), gas };
 }
 
 // The runner's reading of the runtime, checked once per fixture: bend_mk<n>
@@ -785,6 +805,8 @@ function sol_file(meta: Meta, sol: string, groups: Row[][]): string {
     "error Mismatch(uint256 id, uint256 check);",
     "error Layout(uint256 check);", "", ...sol_probe(meta.library),
     ...groups.flatMap((rows, i) => ["contract T" + String(i) + " {",
+      ...rows.some((r) => r.gas) ? ["    event BendGas(uint256 id, uint256"
+        + " gas, uint256 result);", ""] : [],
       ...rows.flatMap((r) => r.text).map((l) => l === "" ? "" : "    " + l),
       "}", ""])].join("\n");
 }
@@ -821,7 +843,8 @@ function forge_read(text: string): Map<string, Seen[]> | null {
       for (const [sig, r] of Object.entries(rs as Record<string, any>)) {
         const name = sig.replace(/\(.*$/, "");
         seen.set(name, [...seen.get(name) ?? [], { status: String(r?.status),
-          reason: r?.reason == null ? "" : String(r.reason) }]);
+          reason: r?.reason == null ? "" : String(r.reason),
+          logs: Array.isArray(r?.logs) ? r.logs : [] }]);
       }
     };
     walk(json);
@@ -905,6 +928,26 @@ async function forge_build(dir: string, sol: string, out: Out): Promise<void> {
       String(n.errorCode) === c).length)).join("; ") + ")"));
 }
 
+// The gas that test_g<id> emitted: its one log holds the three words of
+// BendGas(id, gas, result). Forge's report gives the log's data as hex;
+// null when there is not exactly one such log, or it is of another case.
+function gas_read(logs: unknown[], id: number): bigint | null {
+  const datas: string[] = [];
+  const walk = (x: unknown): void => {
+    if (typeof x === "string" && /^0x[0-9a-fA-F]{192}$/.test(x)) {
+      datas.push(x);
+    } else if (x !== null && typeof x === "object") {
+      Object.values(x).forEach(walk);
+    }
+  };
+  walk(logs);
+  if (logs.length !== 1 || datas.length !== 1
+    || BigInt("0x" + datas[0].slice(2, 66)) !== BigInt(id)) {
+    return null;
+  }
+  return BigInt("0x" + datas[0].slice(66, 130));
+}
+
 // Runs the rows' tests and judges them. Throws, and so fails every case of
 // the fixture, when forge gives no report, when the report holds a test the
 // runner did not write, lacks one it wrote or holds one twice, when the
@@ -912,8 +955,9 @@ async function forge_build(dir: string, sol: string, out: Out): Promise<void> {
 // probe fails, or when forge's exit code and its report disagree.
 async function forge_judge(fx: Fixture, dir: string, rows: Row[],
   groups: number, out: Out): Promise<void> {
-  const got = await lib.exec("forge", ["test", "--root", dir, "--json"],
-    undefined, FORGE_TIME, FORGE_ENV, dir);
+  // forge's report holds an emitted log from -vv on only
+  const got = await lib.exec("forge", ["test", "--root", dir, "--json",
+    ...GAS ? ["-vv"] : []], undefined, FORGE_TIME, FORGE_ENV, dir);
   if (got.code === 255 && /ENOENT/.test(got.err)) {
     throw new Error("forge is not on PATH");
   }
@@ -924,7 +968,7 @@ async function forge_judge(fx: Fixture, dir: string, rows: Row[],
   }
   const names = new Set(["test_layout", ...rows.flatMap((r) => ["test_c"
     + String(r.at), ...r.want.kind === "depth" ? ["test_d" + String(r.at)]
-    : []])]);
+    : [], ...r.gas ? ["test_g" + String(r.at)] : []])]);
   const extra = [...seen.keys()].filter((n) => !names.has(n));
   const lost = [...names].filter((n) => !seen.has(n));
   const twice = [...seen].filter(([, l]) => l.length !== 1).map(([n]) => n);
@@ -963,6 +1007,18 @@ async function forge_judge(fx: Fixture, dir: string, rows: Row[],
     out.fails.push(fx.name + " case " + String(r.at) + " " + r.call
       + ": forge says " + t.status + (t.reason === "" ? "" : " (" + clip(
       t.reason) + ")") + (read === undefined ? "" : ": " + clip(read)));
+  }
+  for (const r of rows.filter((r) => r.gas)) {
+    const t = at("test_g" + String(r.at));
+    const used = t.status === "Success" ? gas_read(t.logs, r.at) : null;
+    if (used === null) {
+      out.fails.push(fx.name + " case " + String(r.at) + " " + r.call
+        + ": no gas was measured (" + t.status + (t.reason === "" ? ""
+        : " " + clip(t.reason)) + ")");
+    } else {
+      out.notes.push("gas case " + String(r.at) + " " + r.call + ": "
+        + String(used));
+    }
   }
   const size = forge_size(dir, groups);
   out.notes.push(String(groups + 1) + " test contracts, the largest "
@@ -1145,7 +1201,7 @@ function usage(msg: string): never {
 
 function opts_read(argv: string[]): Opts {
   const o: Opts = { bend: null, roots: null, cases: null, same: null,
-    bin: null, keep: false };
+    bin: null, keep: false, gas: false };
   const keys = new Map<string, "bend" | "roots" | "cases" | "same" | "bin">([
     ["--bend", "bend"], ["--roots", "roots"], ["--cases", "cases"],
     ["--same-js", "same"], ["--bin", "bin"]]);
@@ -1153,6 +1209,8 @@ function opts_read(argv: string[]): Opts {
     const key = keys.get(argv[i]);
     if (argv[i] === "--keep") {
       o.keep = true;
+    } else if (argv[i] === "--gas") {
+      o.gas = true;
     } else if (key === undefined) {
       usage("unknown argument " + argv[i]);
     } else if (argv[i + 1] === undefined || o[key] !== null) {
@@ -1166,7 +1224,7 @@ function opts_read(argv: string[]): Opts {
   if (one !== 0 && one !== 3) {
     usage("--bend, --roots and --cases go together");
   }
-  if (o.same !== null && one !== 0) {
+  if (o.same !== null && (one !== 0 || o.gas)) {
     usage("--same-js stands alone");
   }
   if (o.bin !== null && !(fs.existsSync(o.bin)
@@ -1216,6 +1274,7 @@ function verdict(outs: Out[]): never {
 
 if (import.meta.main) {
   const opts = opts_read(process.argv.slice(2));
+  GAS = opts.gas;
   if (opts.bin !== null) {
     BEND_BIN = path.resolve(opts.bin);
     console.log("bend: " + BEND_BIN);
