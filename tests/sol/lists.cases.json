@@ -1,0 +1,55 @@
+[
+  {"fn": "echo", "args": [{"$list": []}], "expect": {"$list": []}},
+  {"fn": "echo", "args": [{"$list": [{"$": "Red"}]}], "expect": {"$list": [{"$": "Red"}]}},
+  {"fn": "echo", "args": [{"$list": [{"$": "Blue"}]}], "expect": {"$": "Con", "head": {"$": "Blue"}, "tail": {"$": "Nil"}}},
+  {"fn": "echo", "args": [{"$list": [
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"}
+  ]}]},
+  {"fn": "flip", "args": [{"$list": []}], "expect": {"$list": []}},
+  {"fn": "flip", "args": [{"$list": [{"$": "Green"}]}], "expect": {"$list": [{"$": "Green"}]}},
+  {"fn": "flip", "args": [{"$list": [{"$": "Red"}, {"$": "Green"}, {"$": "Blue"}]}], "expect": {"$list": [{"$": "Blue"}, {"$": "Green"}, {"$": "Red"}]}},
+  {"fn": "flip", "args": [{"$list": [
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"}
+  ]}]},
+  {"fn": "count", "args": [{"$list": []}], "expect": 0},
+  {"fn": "count", "args": [{"$list": [{"$": "Red"}]}], "expect": 1},
+  {"fn": "count", "args": [{"$list": [
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"}
+  ]}], "expect": 40},
+  {"fn": "first", "args": [{"$list": []}], "expect": {"$": "Missing"}},
+  {"fn": "first", "args": [{"$list": [{"$": "Red"}]}], "expect": {"$": "Found", "colour": {"$": "Red"}}},
+  {"fn": "first", "args": [{"$list": [
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"},
+    {"$": "Blue"}, {"$": "Red"}, {"$": "Green"}, {"$": "Red"}, {"$": "Red"}
+  ]}], "expect": {"$": "Found", "colour": {"$": "Blue"}}},
+  {"fn": "pick", "args": [{"$": "Missing"}, {"$": "Green"}], "expect": {"$": "Green"}},
+  {"fn": "pick", "args": [{"$": "Found", "colour": {"$": "Red"}}, {"$": "Blue"}], "expect": {"$": "Red"}},
+  {"fn": "pick", "args": [{"$": "Found", "colour": {"$": "Blue"}}, {"$": "Red"}], "expect": {"$": "Blue"}}
+]
