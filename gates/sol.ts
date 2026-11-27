@@ -10,6 +10,8 @@
 // to bend_mk4, bend_mkn), calls the root, and walks the result with bend_tag
 // and bend_fld at the positions <out>.sol.json gives. It needs bun and forge
 // on PATH; forge fetches solc the first time, and nothing else is fetched.
+// A fixture also fails when solc warns of the library's file, except of an
+// unused variable, an unused parameter or unreachable code.
 //
 //   bun gates/sol.ts              every fixture of tests/sol
 //   bun gates/sol.ts --bend <file.bend> --roots <a,b> --cases <file.json>
@@ -204,6 +206,14 @@ const SPLIT = 150;
 // Solidity's memory below 0x80 is scratch space, the free pointer and the
 // zero slot: nothing a contract allocates lies there, so no pointer does.
 const HEAP = 128;
+
+// The compiler's warnings that the library's file may hold, by solc's code.
+// Any other warning there fails the fixture.
+const WARN_OK: Record<string, string> = {
+  "2072": "an unused local variable",
+  "5667": "an unused function parameter",
+  "5740": "unreachable code",
+};
 
 const BEND_TIME = 5 * 60 * 1000;
 
@@ -824,6 +834,60 @@ function forge_size(dir: string, count: number): number | null {
   }
 }
 
+// Compiles the project and reads what solc says of it (`forge test --json`
+// prints no compiler warning). Throws, and so fails every case of the
+// fixture, when solc refuses a file, or when it warns of the library's file
+// with a code that WARN_OK does not hold. The note says what it found.
+async function forge_build(dir: string, sol: string, out: Out): Promise<void> {
+  const got = await lib.exec("forge", ["build", "--root", dir, "--json"],
+    undefined, FORGE_TIME, FORGE_ENV, dir);
+  if (got.code === 255 && /ENOENT/.test(got.err)) {
+    throw new Error("forge is not on PATH");
+  }
+  let said: any[] | null = null;
+  for (const doc of [got.out.trim(), ...got.out.split("\n").map((l) =>
+    l.trim()).filter((l) => l.startsWith("{"))]) {
+    try {
+      const json = JSON.parse(doc);
+      if (Array.isArray(json?.errors)) {
+        said = json.errors;
+        break;
+      }
+    } catch {
+      continue;
+    }
+  }
+  if (said === null) {
+    throw new Error("forge build gave no report (exit " + String(got.code)
+      + "):\n" + tail(got.err + "\n" + got.out, 40));
+  }
+  const text = (n: any): string => String(n?.formattedMessage ?? n?.message
+    ?? JSON.stringify(n)).trim();
+  const errors = said.filter((n) => n?.severity !== "warning"
+    && n?.severity !== "info");
+  if (errors.length > 0 || got.code !== 0) {
+    throw new Error("solc refuses the project (exit " + String(got.code)
+      + "):\n" + errors.slice(0, 4).map(text).join("\n"));
+  }
+  // a warning with no file, or of any file but the runner's own, is the
+  // library's
+  const mine = said.filter((n) => n?.severity === "warning"
+    && path.basename(String(n?.sourceLocation?.file ?? "")) !== TEST_FILE);
+  const bad = mine.filter((n) => !Object.hasOwn(WARN_OK,
+    String(n?.errorCode)));
+  const name = path.basename(sol);
+  if (bad.length > 0) {
+    throw new Error("solc warns of " + name + " (" + String(bad.length)
+      + " warnings; an unused variable, an unused parameter and unreachable"
+      + " code are admitted):\n" + bad.slice(0, 4).map(text).join("\n"));
+  }
+  const codes = [...new Set(mine.map((n) => String(n.errorCode)))].sort();
+  out.notes.push("solc: " + (mine.length === 0 ? "no warning of " + name
+    : String(mine.length) + " admitted warnings of " + name + " ("
+    + codes.map((c) => WARN_OK[c] + ", " + String(mine.filter((n) =>
+      String(n.errorCode) === c).length)).join("; ") + ")"));
+}
+
 // Runs the rows' tests and judges them. Throws, and so fails every case of
 // the fixture, when forge gives no report, when the report holds a test the
 // runner did not write, lacks one it wrote or holds one twice, when the
@@ -963,6 +1027,7 @@ async function fixture_run(fx: Fixture, at: number,
       fs.writeFileSync(path.join(dir, "foundry.toml"), TOML);
       fs.writeFileSync(path.join(dir, "test", TEST_FILE),
         sol_file(meta, sol, groups));
+      await forge_build(dir, sol, out);
       await forge_judge(fx, dir, rows, groups.length, out);
     }
   } catch (e) {
