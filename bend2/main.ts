@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+// Changed in this fork (see NOTICE): --roots, and -o <out>.sol for Solidity.
 // Run, this file is the CLI. Imported, it is the loader that makes `import
 // Game from "./x.bend"` work: a bun plugin (preload it in bunfig.toml, list
 // it under [serve.static] plugins, or hand it to Bun.build) and a node hook
@@ -233,6 +234,7 @@ function ver_newer(ver: string): boolean {
 // cli_file checks, runs, builds, publishes or bundles a file
 async function cli_file(args: string[]): Promise<void> {
   const outs: string[] = [];
+  const roots: string[] = [];
   const argv: string[] = [];
   let file: string | undefined;
   let only = false;
@@ -260,6 +262,10 @@ async function cli_file(args: string[]): Promise<void> {
     } else if (a === "-o") {
       i += 1;
       outs.push(args[i] ?? cli_fail("-o needs an output file"));
+    } else if (a === "--roots") {
+      i += 1;
+      roots.push(...(args[i] ?? cli_fail("--roots needs names"))
+        .split(",").filter((k) => k !== ""));
     } else if (a === "--") {
       argv.push(...args.splice(i + 1));
     } else if (a.startsWith("-")) {
@@ -319,14 +325,14 @@ async function cli_file(args: string[]): Promise<void> {
         cli_fail("-o " + out + " is a file the program reads, or a directory");
       }
       // A binary's GPU build also writes <binary>.gpu.
-      if (!/\.(mjs|c?js|c|bendtt)$/.test(out)
+      if (!/\.(mjs|c?js|c|bendtt|sol)$/.test(out)
         && output_conflicts(out + ".gpu", ins)) {
         cli_fail("GPU output " + out + ".gpu is a file the program reads, or a"
           + " directory");
       }
     }
     for (const out of outs) {
-      cli_emit(book, out);
+      cli_emit(book, out, roots);
     }
   } catch (e) {
     cli_say(2, book_err(e) + "\n");
@@ -393,9 +399,15 @@ function output_conflicts(out: string, ins: Set<string>): boolean {
     || [...ins].some((input) => same_file(at, input))));
 }
 
-function cli_emit(book: Bend.Book, out: string): void {
+// A .sol output is a library of the defs the --roots reach, and beside it
+// <out>.json, its description.
+function cli_emit(book: Bend.Book, out: string, roots: string[] = []): void {
   if (out.endsWith(".mjs")) {
     fs.writeFileSync(out, Comp.js_lib(book, true));
+  } else if (out.endsWith(".sol")) {
+    const { sol, meta } = Comp.sol_lib(book, roots, path.basename(out, ".sol"));
+    fs.writeFileSync(out, sol);
+    fs.writeFileSync(out + ".json", meta);
   } else if (/\.c?js$/.test(out)) {
     fs.writeFileSync(out, Comp.js_book(book));
   } else if (out.endsWith(".c")) {

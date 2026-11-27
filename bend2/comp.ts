@@ -1,3 +1,4 @@
+// Changed in this fork (see NOTICE): the Solidity writer, after the JS writer.
 // NOTE: Bend's runtime was designed by humans, but this file was mostly written
 // by AI's, as it includes a ton of optimizations. It works and tests pass, yet,
 // bugs ARE expected. It will take some time for the compiler to be stable.
@@ -8,6 +9,7 @@
 // Compiles a checked Book to C, one source for the host and
 // the device, or to JS. The C and JS runtimes close the file.
 
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 
 import * as Bend from "./bend.ts";
@@ -1463,7 +1465,8 @@ function scope_new(): Scope {
   };
 }
 
-function file_book(roots: Name[]): void {
+function file_book(roots: Name[], eff: (k: Name,
+  tld: Bend.Def & { i: string[] }) => void = effect_src): void {
   for (const k of OWNED) {
     if (FL.book.tlds[k] && !FL.book.tlds[k].b) {
       die(Bend.name_key(k)
@@ -1484,7 +1487,7 @@ function file_book(roots: Name[]): void {
       ty_srcs(x.T);
     }
     if (def_foreign(tld)) {
-      effect_src(d, tld);
+      eff(d, tld);
     }
     if (!done_live(tld)) {
       continue;
@@ -3310,6 +3313,485 @@ export function js_book(book: Bend.Book): string {
     name_id("$", "main")}, ${JSON.stringify(show && show.map((c) =>
       typeof c === "string" ? [js_tag(c), Bend.name_key(c)] : c))});`;
 }
+
+// Solidity
+// --------
+
+// The JS writer's twin, for -o <out>.sol --roots <names>: one library with an
+// internal pure function per def the roots reach, named as in JS. Every value
+// is a uint256. A Nat is its number and a Bool is 0 or 1. Any other datatype
+// is laid out by type: where no constructor has a live field, a value is its
+// constructor's position in the type; else it is a pointer to that position
+// and then the live fields, in the JS writer's order. What JS writes as null
+// (a type, a proof, an erased binder) is 0. A def on a tail cycle of its own
+// is a while loop over its parameters. A construct with no exact form here is
+// refused by def: sol: <def>: <feature> is not supported.
+
+type SolType = { ks: Name[]; box: boolean };
+
+type SolOp = string | ((xs: string[],
+  mk: (k: Name, fs: string[]) => string) => string);
+
+// The Base types with no form here, each by the feature refused.
+const SOL_NO: Record<Name, string> = Object.setPrototypeOf({
+  U32: "a U32", F32: "F32", Char: "a string or Char",
+  String: "a string or Char", Array: "an array", "IO.OP": "IO",
+}, null);
+
+// OPTIMIZED's twin: a native constructor's builder. Succ folds as tpl_nat.
+const SOL_NATIVE: Record<Name, Record<Name, Tpl>> = Object.setPrototypeOf({
+  Nat: Object.setPrototypeOf({
+    Zero: "0",
+    Succ: ([p]: string[]) => /^\d+$/.test(p) ? String(BigInt(p) + 1n)
+      : /^bend_nat_chk\(.* \+ \d+\)$/.test(p)
+      ? p.replace(/\d+(?=\)$)/, (k) => String(+k + 1))
+      : `bend_nat_chk(${p} + 1)`,
+  }, null),
+  Bool: Object.setPrototypeOf({ False: "0", True: "1" }, null),
+}, null);
+
+// OPERATIONS' twin, by op_name: an op with a JS template and none here is
+// refused. An argument is a local or a uint256 literal, so it may repeat, and
+// each branch of a ?: is a uint256. An op that gives a Bool is in bend_b2w.
+const SOL_OPS: Record<string, SolOp> = Object.setPrototypeOf({
+  nat_add: "bend_nat_chk($0 + $1)",
+  nat_double: "bend_nat_chk($0 + $0)",
+  nat_mul: "bend_nat_chk($0 * $1)",
+  nat_sub: "($0 < $1 ? uint256(0) : $0 - $1)",
+  nat_is_lt: "bend_b2w($0 < $1)",
+  nat_min: "($0 < $1 ? $0 : $1)",
+  nat_max: "($0 > $1 ? $0 : $1)",
+  nat_cmp: ([a, b], mk) => `(${a} < ${b} ? ${mk("LT", [])} : ${a} == ${b} ? ${
+    mk("EQ", [])} : ${mk("GT", [])})`,
+  nat_divmod: ([a, b], mk) => `(${b} == 0 ? ${mk("Tuple", ["uint256(0)", a])
+    } : ${mk("Tuple", [`${a} / ${b}`, `${a} % ${b}`])})`,
+  bool_or: "bend_b2w($0 != 0 || $1 != 0)",
+  bool_xor: "bend_b2w(($0 != 0) != ($1 != 0))",
+} satisfies Record<string, SolOp>, null);
+
+// The datatypes the file made or matched, for its description.
+let SOL_TYPES = new Map<Name, SolType>();
+
+// A thrown string prints as it is (an Error would print its class first).
+function sol_die(m: string): never {
+  throw "sol: " + m;
+}
+
+function sol_no(sc: Scope, what: string): never {
+  return sol_die(sc.def + ": " + what + " is not supported");
+}
+
+function sol_kind(sc: Scope, k: Name): void {
+  if (SOL_NO[k] || (OPTIMIZED[k] && !SOL_NATIVE[k])) {
+    sol_no(sc, SOL_NO[k] ?? "the native type " + k);
+  }
+}
+
+// A type's constructors in its own order (a refined type keeps them all, so
+// a position never moves) and whether its values are pointers.
+function sol_type(sc: Scope, T: Name): SolType {
+  const tld = FL.book.tlds[T];
+  if (tld?.$ !== "ADT") {
+    return sol_no(sc, "a constructor outside a declared type");
+  }
+  return memo(SOL_TYPES, T, () => ({ ks: tld.c.map((c) => c.k),
+    box: tld.c.some((c) => ctr_live(c).length > 0) }));
+}
+
+function sol_word(e: string): string {
+  return /^\d+$/.test(e) ? `uint256(${e})` : e;
+}
+
+function sol_ctr(sc: Scope, T: Name, k: Name, exprs: string[]): string {
+  const { ks, box } = sol_type(sc, T);
+  const at = ks.indexOf(k);
+  const ctr = FL.book.ctrs[k];
+  if (at < 0 || !ctr || ctr_live(ctr).length !== exprs.length) {
+    return sol_no(sc, "a constructor outside its type");
+  }
+  if (!box) {
+    return String(at);
+  }
+  if (exprs.length <= 4) {
+    return `bend_mk${exprs.length}(${[at, ...exprs].join(", ")})`;
+  }
+  const fs = name_local(sc, "fs");
+  file_push(sc, `uint256[] memory ${fs} = new uint256[](${exprs.length});`);
+  exprs.forEach((e, i) => file_push(sc, `${fs}[${i}] = ${e};`));
+  return `bend_mkn(${at}, ${fs})`;
+}
+
+function sol_var(k: string): HTerm {
+  return k === "0" ? Bend.Var(k, 0) : probe(k);
+}
+
+function sol_hold(sc: Scope, e: string, k: string): string {
+  const al = name_local(sc, k);
+  file_push(sc, `uint256 ${al} = ${e};`);
+  return al;
+}
+
+function sol_alias(sc: Scope, e: string, k: string): string {
+  return /^\w*_\d+$/.test(e) ? e : sol_hold(sc, e, k);
+}
+
+function sol_call(sc: Scope, k: Name, args: HTerm[]): string {
+  const tld = FL.book.tlds[k];
+  if (tld?.$ === "ADT") {
+    return "0";
+  }
+  if (k === CLO_APPLY) {
+    return sol_no(sc, "a closure or partial application");
+  }
+  if (intr_of(k, true)) {
+    const op = op_name(k);
+    // a Nat literal past NAT_LITERAL_MAX: JS writes its number too
+    const lit = op === "u32_to_nat" && args.length === 1
+      ? Bend.u32_from_term(args[0]) : null;
+    if (lit !== null) {
+      return String(lit);
+    }
+    const t = SOL_OPS[op];
+    if (t === undefined) {
+      return sol_no(sc, SOL_NO[op[0].toUpperCase() + op.slice(1,
+        op.indexOf("_"))] ?? "the intrinsic " + Bend.name_key(k));
+    }
+    const xs = args.map((x) => sol_expr(sc, x)).map((e) =>
+      ATOM.test(e) ? sol_word(e) : sol_hold(sc, e, "x"));
+    return typeof t === "string" ? tpl(t, xs) : t(xs, (c, fs) =>
+      sol_word(FL.book.ctrs[c] ? sol_ctr(sc, Bend.book_fam(FL.book, c), c, fs)
+        : sol_no(sc, "the intrinsic " + Bend.name_key(k))));
+  }
+  if (!fun_runs(tld)) {
+    return sol_no(sc, "a live call into the law " + Bend.name_key(k));
+  }
+  if (def_foreign(tld)) {
+    return sol_no(sc, "a foreign definition");
+  }
+  return `${name_id("$", k)}(${args.map((x) => sol_expr(sc, x)).join(", ")})`;
+}
+
+function sol_open(sc: Scope, x: Of<"Let">): HTerm {
+  const on = let_live(x);
+  return x.f(x.v.map((v, j) => !on[j] ? v
+    : sol_var(sol_hold(sc, sol_expr(sc, v), x.k[j]))));
+}
+
+function sol_expr(sc: Scope, tm: HTerm, ty0: HTerm | null = null): string {
+  const [x, ty] = ty_peel(tm, ty0);
+  switch (x.$) {
+    case "Var": {
+      // a local this writer named, or the 0 of an erased binder
+      return /^(?:_\w*_\d+|0)$/.test(x.k) ? x.k
+        : sol_no(sc, "the open variable " + x.k);
+    }
+    case "Ref":
+    case "App": {
+      const m = term_spine(x);
+      if (m.k !== null) {
+        return sol_call(sc, m.k, m.xs);
+      }
+      const y = call_eta(x) ?? (m.t.$ !== "Ref" ? m.h : null);
+      if (y !== null) {
+        return sol_expr(sc, y, ty);
+      }
+      return sol_call(sc, (m.t as Of<"Ref">).k, m.args);
+    }
+    case "Ctr": {
+      sol_kind(sc, ty_adt(ty)?.k ?? "");
+      const [adt] = ctr_adt(x, ty);
+      sol_kind(sc, adt.k);
+      const exprs = ctr_flds(x.k, x.x).map((f) => sol_expr(sc, f));
+      const native = SOL_NATIVE[adt.k];
+      if (!native) {
+        return sol_ctr(sc, adt.k, x.k, exprs);
+      }
+      return native[x.k] === undefined
+        ? sol_no(sc, "a constructor outside its type")
+        : tpl(native[x.k], exprs);
+    }
+    case "Let": {
+      return sol_expr(sc, sol_open(sc, x), ty);
+    }
+    case "Lam":
+    case "Mat":
+    case "Efq": {
+      if (!fun_live(x, ty)) {
+        return sol_expr(sc, (x as Of<"Lam">).f(Bend.Var("0", 0)),
+          ty_all(ty).B(DUMMY));
+      }
+      return sol_no(sc, "a closure or partial application");
+    }
+    default: {
+      return "0";
+    }
+  }
+}
+
+function sol_func(sc: Scope, tm: HTerm, ty0: HTerm | null,
+  args: string[]): void {
+  const [x, ty] = ty_peel(tm, ty0);
+  if (args.length === 0 && fun_live(x, ty)) {
+    return sol_no(sc, "a closure or partial application");
+  }
+  if (x.$ === "Lam") {
+    const all = ty_all(ty);
+    const [e, ...rest] = all.q.$ !== "None" ? args : ["0", ...args];
+    const k = /^(\w*_\d+|0)$/.test(e) ? e : name_local(sc, x.k);
+    const at = sc.seg.lines.length;
+    const v = sol_var(k);
+    sol_func(sc, x.f(v), all.B(v), rest);
+    if (k !== e && sc.seg.lines.slice(at).some((l) => l.includes(k))) {
+      sc.seg.lines.splice(at, 0, `uint256 ${k} = ${e};`);
+    }
+    return;
+  }
+  if (mat_head(x)) {
+    return sol_match(sc, x, ty, args);
+  }
+  if (x.$ === "Let") {
+    return sol_func(sc, sol_open(sc, x), ty, args);
+  }
+  if (args.length > 0) {
+    return sol_func(sc, term_eta(x, ty!, 1), ty, args);
+  }
+  const ck = term_spine(x);
+  // sol_def refuses a cycle of several defs, so a loop is this def alone;
+  // an argument reads the loop's own locals, never a $i, so the $i are
+  // assigned in order
+  if (loop_of(sc.seg.def).indexOf(ck.k ?? "") >= 0) {
+    ck.xs.map((a) => sol_expr(sc, a)).forEach((e, i) =>
+      file_push(sc, `$${i} = ${e};`));
+    return file_push(sc, "continue;");
+  }
+  file_push(sc, `return ${ck.k === null ? sol_expr(sc, x, ty)
+    : sol_call(sc, ck.k, ck.xs)};`);
+}
+
+function sol_match(sc: Scope, x: HTerm, ty: HTerm | null,
+  args: string[]): void {
+  if (x.$ === "Efq") {
+    return file_push(sc, "revert BendUnreachable();");
+  }
+  // before mat_rows, which writes JS text for a U32 match
+  sol_kind(sc, ty_adt(ty_all(ty).A)?.k ?? "");
+  const { adt, ret, rows, cells } = mat_rows(sc, x, ty);
+  const s = sol_alias(sc, args[0], "$t");
+  // emit_tab answers as it does for JS: where JS reads a table, refuse
+  if (emit_tab(sc, cells, ret, s) !== null) {
+    return sol_no(sc, "a lookup table");
+  }
+  let lv: [string, HTerm, string[]][];
+  if (adt.k === "Nat") {
+    lv = rows!.map(([h, , n, e]) => [`${s} == ${n}`, h,
+      [`(${s} - ${n})`].slice(0, e)]);
+  } else if (rows !== null) {
+    return sol_no(sc, "a U32");
+  } else if (adt.k === "Bool") {
+    lv = mat_ctrs(x, adt).map(([k, h]) => k === "" ? [k, h, [s]]
+      : k === "True" ? [`${s} != 0`, h, []]
+      : k === "False" ? [`${s} == 0`, h, []]
+      : sol_no(sc, "a constructor outside its type"));
+  } else {
+    const { ks, box } = sol_type(sc, adt.k);
+    const tag = box ? `bend_tag(${s})` : s;
+    lv = mat_ctrs(x, adt).map(([k, h]) => k === "" ? [k, h, [s]]
+      : !ks.includes(k) ? sol_no(sc, "a constructor outside its type")
+      : [`${tag} == ${ks.indexOf(k)}`, h, ctr_live(FL.book.ctrs[k]).map(
+        (_, j) => `bend_fld(${s}, ${j})`)]);
+  }
+  emit_chain(sc, lv.map(([c, h, fs]) => [c, () =>
+    sol_func(sc, h, null, [...fs, ...args.slice(1)])]));
+}
+
+function sol_def(sc: Scope, k: Name, def: Bend.Def): void {
+  if (intr_of(k, true)) {
+    return;
+  }
+  FUEL = FOLD_FUEL;
+  sc = { ...sc, fresh: new Map(), def: k };
+  sc.seg.def = k;
+  if (def_foreign(def)) {
+    return sol_no(sc, "a foreign definition");
+  }
+  const { live, h } = fun_of(k);
+  const loop = loop_of(k);
+  if (loop.length > 1) {
+    return sol_no(sc, "a tail-call cycle of several definitions");
+  }
+  const params = loop.length > 0 ? live.map((_, i) => "$" + i)
+    : live.map(([, x]) => name_local(sc, x));
+  block(sc, `function ${name_id("$", k)}(${params.map((p) => "uint256 " + p)
+    .join(", ")}) internal pure returns (uint256) {`, () => {
+    if (loop.length === 0) {
+      return sol_func(sc, h!, def.T, params);
+    }
+    block(sc, "while (true) {", () => {
+      const ps = live.map(([, x]) => name_local(sc, x));
+      ps.forEach((p, j) => file_push(sc, `uint256 ${p} = $${j};`));
+      sol_func(sc, h!, def.T, ps);
+    });
+  });
+  file_push(sc, "");
+}
+
+function sol_json(v: unknown): string {
+  return JSON.stringify(v, (_, x) => x === null || typeof x !== "object"
+    || Array.isArray(x) ? x : Object.fromEntries(Object.keys(x).sort()
+      .map((k) => [k, x[k]])));
+}
+
+// The library <base> (a character no identifier takes is _) and its
+// description, <out>.sol.json: the roots' functions and the layout of each
+// datatype their code makes or matches (Nat and Bool are native). A root is
+// a book name, as the .mjs export keys spell it.
+export function sol_lib(book: Bend.Book, roots: Name[], base: string):
+  { sol: string; meta: string } {
+  FL = file_new(book, true);
+  SOL_TYPES = new Map();
+  roots = [...new Set(roots)];
+  if (roots.length === 0) {
+    return sol_die("--roots is required");
+  }
+  for (const k of roots) {
+    const t = FL.book.tlds[k];
+    if (!fun_runs(t)) {
+      return sol_die("no definition " + k);
+    }
+    const no = def_foreign(t) ? "a foreign definition"
+      : intr_of(k, true) ? "an intrinsic as a root"
+      : t.x !== 0 ? "a root with ~ parameters"
+      : io_base(FL.book, t.T) !== null ? "IO" : "";
+    if (no !== "") {
+      return sol_die(k + ": " + no + " is not supported");
+    }
+  }
+  // a foreign def's source is not read: sol_def refuses the def by name
+  file_book(roots, () => {});
+  const sc = scope_new();
+  for (const [k, def] of done_defs(fun_runs)) {
+    memo_gc();
+    sol_def(sc, k, def);
+  }
+  const lib = base.replace(/[^A-Za-z0-9_]/g, "_").replace(/^(?=\d|$)/, "_");
+  const sol = `// SPDX-License-Identifier: Apache-2.0\npragma solidity ^0.8.20;`
+    + `\n\nlibrary ${lib} {\n${SOL_RUNTIME}\n${seg_text(sc.seg.lines, 1)
+      .map((l) => l.trimEnd()).join("\n")}}\n`;
+  const meta = sol_json({
+    format: "bend-sol/1",
+    library: lib,
+    solidity_sha256: crypto.createHash("sha256").update(sol).digest("hex"),
+    roots: Object.fromEntries(roots.map((k) => [k,
+      { function: name_id("$", k), params: fun_of(k).live.length }])),
+    types: Object.fromEntries([...SOL_TYPES].map(([T, { ks }]) => [T,
+      { ctors: ks.map((k, tag) => ({ name: js_tag(k), tag,
+        fields: ctr_live(FL.book.ctrs[k]).map(([, f]) => f) })) }])),
+  }) + "\n";
+  PROBES.length = 1;
+  return { sol, meta };
+}
+
+// The library's runtime. A pointer is a memory address: word 0 holds the
+// constructor's position and word i + 1 its live field i. Memory is taken at
+// the free memory pointer and never given back.
+const SOL_RUNTIME: string = String.raw`
+  error BendUnreachable();
+
+  error BendNatTooLarge();
+
+  function bend_tag(uint256 p) internal pure returns (uint256 t) {
+    assembly ("memory-safe") {
+      t := mload(p)
+    }
+  }
+
+  function bend_fld(uint256 p, uint256 i) internal pure returns (uint256 v) {
+    assembly ("memory-safe") {
+      v := mload(add(p, mul(32, add(i, 1))))
+    }
+  }
+
+  function bend_mk0(uint256 tag) internal pure returns (uint256 p) {
+    assembly ("memory-safe") {
+      p := mload(64)
+      mstore(64, add(p, 32))
+      mstore(p, tag)
+    }
+  }
+
+  function bend_mk1(uint256 tag, uint256 a)
+    internal pure returns (uint256 p) {
+    assembly ("memory-safe") {
+      p := mload(64)
+      mstore(64, add(p, 64))
+      mstore(p, tag)
+      mstore(add(p, 32), a)
+    }
+  }
+
+  function bend_mk2(uint256 tag, uint256 a, uint256 b)
+    internal pure returns (uint256 p) {
+    assembly ("memory-safe") {
+      p := mload(64)
+      mstore(64, add(p, 96))
+      mstore(p, tag)
+      mstore(add(p, 32), a)
+      mstore(add(p, 64), b)
+    }
+  }
+
+  function bend_mk3(uint256 tag, uint256 a, uint256 b, uint256 c)
+    internal pure returns (uint256 p) {
+    assembly ("memory-safe") {
+      p := mload(64)
+      mstore(64, add(p, 128))
+      mstore(p, tag)
+      mstore(add(p, 32), a)
+      mstore(add(p, 64), b)
+      mstore(add(p, 96), c)
+    }
+  }
+
+  function bend_mk4(uint256 tag, uint256 a, uint256 b, uint256 c, uint256 d)
+    internal pure returns (uint256 p) {
+    assembly ("memory-safe") {
+      p := mload(64)
+      mstore(64, add(p, 160))
+      mstore(p, tag)
+      mstore(add(p, 32), a)
+      mstore(add(p, 64), b)
+      mstore(add(p, 96), c)
+      mstore(add(p, 128), d)
+    }
+  }
+
+  function bend_mkn(uint256 tag, uint256[] memory fs)
+    internal pure returns (uint256 p) {
+    assembly ("memory-safe") {
+      let n := mload(fs)
+      p := mload(64)
+      mstore(64, add(p, mul(32, add(n, 1))))
+      mstore(p, tag)
+      for { let i := 1 } iszero(gt(i, n)) { i := add(i, 1) } {
+        mstore(add(p, mul(32, i)), mload(add(fs, mul(32, i))))
+      }
+    }
+  }
+
+  function bend_nat_chk(uint256 n) internal pure returns (uint256) {
+    if (n > 281474976710655) {
+      revert BendNatTooLarge();
+    }
+    return n;
+  }
+
+  function bend_b2w(bool b) internal pure returns (uint256) {
+    if (b) {
+      return 1;
+    }
+    return 0;
+  }
+`.slice(1);
 
 // RuntimeC
 // ========
