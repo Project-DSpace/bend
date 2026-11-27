@@ -330,6 +330,11 @@ async function cli_file(args: string[]): Promise<void> {
         cli_fail("GPU output " + out + ".gpu is a file the program reads, or a"
           + " directory");
       }
+      // A Solidity library's description is <out>.json.
+      if (out.endsWith(".sol") && output_conflicts(out + ".json", ins)) {
+        cli_fail("description output " + out + ".json is a file the program"
+          + " reads, or a directory");
+      }
     }
     for (const out of outs) {
       cli_emit(book, out, roots);
