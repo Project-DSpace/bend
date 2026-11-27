@@ -5,7 +5,8 @@
 // the tree is a failure.
 //
 // THE CAPS ARE PERMANENT: bend.ts 48k, comp.ts 74k (66k upstream: here it
-// also holds the Solidity writer), main.ts 16k, safe.ts 24k, bendtt.lean
+// also holds the Solidity writer; 74k is this fork's own value, which
+// upstream did not authorize), main.ts 16k, safe.ts 24k, bendtt.lean
 // 64k, README.md 4k, GUIDE.md 8k, and no other file has a
 // cap. Do NOT raise, lower, add or remove a cap without Taelin's explicit
 // authorization. A file over its cap is made smaller by simplification,
