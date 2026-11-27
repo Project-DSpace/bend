@@ -196,7 +196,10 @@ const ERRORS: [string, string][] = [
 // that what forge_build reads cannot depend on them. forge 1.8.5 was seen to
 // put every warning in its JSON report whatever the lists hold (its own
 // default list holds several codes); the pins keep that so under a forge
-// that takes the listed warnings out of the report.
+// that takes the listed warnings out of the report. Forge's lint step,
+// which follows a build by default, is off: it is no part of this gate,
+// and it stopped a build that solc had compiled (its parser met its
+// recursion limit in a chain of 300 `else if`).
 const TOML = `[profile.default]
 src = "src"
 test = "test"
@@ -211,6 +214,9 @@ via_ir = false
 ignored_error_codes = []
 ignored_error_codes_from = []
 ignored_warnings_from = []
+
+[lint]
+lint_on_build = false
 `;
 
 const FORGE_ENV: Record<string, string> = {
@@ -225,6 +231,7 @@ const FORGE_ENV: Record<string, string> = {
   FOUNDRY_IGNORED_ERROR_CODES: "[]",
   FOUNDRY_IGNORED_ERROR_CODES_FROM: "[]",
   FOUNDRY_IGNORED_WARNINGS_FROM: "[]",
+  FOUNDRY_LINT_LINT_ON_BUILD: "false",
 };
 
 const TEST_FILE = "Cases.t.sol";
@@ -890,8 +897,9 @@ function forge_size(dir: string, count: number): number | null {
 
 // Compiles the project and reads what solc says of it (`forge test --json`
 // prints no compiler warning). Throws, and so fails every case of the
-// fixture, when solc refuses a file, or when it warns of the library's file
-// with a code that WARN_OK does not hold. The note says what it found.
+// fixture, when solc refuses a file, when forge fails in another way, or
+// when solc warns of the library's file with a code that WARN_OK does not
+// hold. The note says what it found.
 async function forge_build(dir: string, sol: string, out: Out): Promise<void> {
   const got = await lib.exec("forge", ["build", "--root", dir, "--json"],
     undefined, FORGE_TIME, FORGE_ENV, dir);
@@ -919,9 +927,14 @@ async function forge_build(dir: string, sol: string, out: Out): Promise<void> {
     ?? JSON.stringify(n)).trim();
   const errors = said.filter((n) => n?.severity !== "warning"
     && n?.severity !== "info");
-  if (errors.length > 0 || got.code !== 0) {
+  if (errors.length > 0) {
     throw new Error("solc refuses the project (exit " + String(got.code)
       + "):\n" + errors.slice(0, 4).map(text).join("\n"));
+  }
+  // forge can fail where solc did not: a step of its own after the compile
+  if (got.code !== 0) {
+    throw new Error("forge build failed with no error of solc (exit "
+      + String(got.code) + "):\n" + tail(got.err, 20));
   }
   // a warning with no file, or of any file but the runner's own, is the
   // library's
