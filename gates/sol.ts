@@ -188,7 +188,12 @@ const ERRORS: [string, string][] = [
 // The six settings of every test, written twice so that nothing on the
 // machine overrides them: in the project's foundry.toml, which is read over
 // a global foundry.toml, and in FORGE_ENV, which forge reads over both and
-// which replaces any such variable the machine sets.
+// which replaces any such variable the machine sets. The three lists of
+// the warnings that forge passes over are pinned the same way, to empty, so
+// that what forge_build reads cannot depend on them. forge 1.8.5 was seen to
+// put every warning in its JSON report whatever the lists hold (its own
+// default list holds several codes); the pins keep that so under a forge
+// that takes the listed warnings out of the report.
 const TOML = `[profile.default]
 src = "src"
 test = "test"
@@ -200,6 +205,9 @@ evm_version = "cancun"
 optimizer = true
 optimizer_runs = 200
 via_ir = false
+ignored_error_codes = []
+ignored_error_codes_from = []
+ignored_warnings_from = []
 `;
 
 const FORGE_ENV: Record<string, string> = {
@@ -211,6 +219,9 @@ const FORGE_ENV: Record<string, string> = {
   FOUNDRY_OPTIMIZER: "true",
   FOUNDRY_OPTIMIZER_RUNS: "200",
   FOUNDRY_VIA_IR: "false",
+  FOUNDRY_IGNORED_ERROR_CODES: "[]",
+  FOUNDRY_IGNORED_ERROR_CODES_FROM: "[]",
+  FOUNDRY_IGNORED_WARNINGS_FROM: "[]",
 };
 
 const TEST_FILE = "Cases.t.sol";
