@@ -3575,7 +3575,8 @@ function sol_match(sc: Scope, x: HTerm, ty: HTerm | null,
   if (x.$ === "Efq") {
     return file_push(sc, "revert BendUnreachable();");
   }
-  // before mat_rows, which writes JS text for a U32 match
+  // before mat_rows, which writes JS text for a U32 match; a match on a
+  // word type other than Nat stops here, so past it rows is a Nat's or null
   sol_kind(sc, ty_adt(ty_all(ty).A)?.k ?? "");
   const { adt, ret, rows, cells } = mat_rows(sc, x, ty);
   const s = sol_alias(sc, args[0], "$t");
@@ -3587,8 +3588,6 @@ function sol_match(sc: Scope, x: HTerm, ty: HTerm | null,
   if (adt.k === "Nat") {
     lv = rows!.map(([h, , n, e]) => [`${s} == ${n}`, h,
       [`(${s} - ${n})`].slice(0, e)]);
-  } else if (rows !== null) {
-    return sol_no(sc, "a U32");
   } else if (adt.k === "Bool") {
     lv = mat_ctrs(x, adt).map(([k, h]) => k === "" ? [k, h, [s]]
       : k === "True" ? [`${s} != 0`, h, []]
