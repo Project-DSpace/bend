@@ -1,0 +1,15 @@
+[
+  {"fn": "adder", "args": [2, 3], "expect": 5},
+  {"fn": "adder", "args": [0, 0], "expect": 0},
+  {"fn": "adder", "args": [1, 281474976710654], "expect": 281474976710655},
+  {"fn": "adder", "args": [1, 281474976710655], "expect": {"$revert": true}},
+  {"fn": "add_two", "args": [5], "expect": 7},
+  {"fn": "add_two", "args": [0], "expect": 2},
+  {"fn": "add_two", "args": [40]},
+  {"fn": "pick", "args": [true, 1, 2], "expect": 1},
+  {"fn": "pick", "args": [false, 1, 2], "expect": 2},
+  {"fn": "choose", "args": [true, 8, 9], "expect": 8},
+  {"fn": "choose", "args": [false, 8, 9], "expect": 9},
+  {"fn": "choose", "args": [true, 0, 9007199254740991]},
+  {"fn": "choose", "args": [false, 0, 9007199254740991]}
+]

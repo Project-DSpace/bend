@@ -1,0 +1,17 @@
+[
+  {"fn": "bump", "args": [{"$list": []}], "expect": {"$list": []}},
+  {"fn": "bump", "args": [{"$list": [1, 2, 3]}], "expect": {"$list": [2, 3, 4]}},
+  {"fn": "bump", "args": [{"$list": [0, 281474976710654]}], "expect": {"$list": [1, 281474976710655]}},
+  {"fn": "bump", "args": [{"$list": [0, 281474976710655]}], "expect": {"$revert": true}},
+  {"fn": "bump", "args": [{"$list": [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]}]},
+  {"fn": "total", "args": [{"$list": []}], "expect": 0},
+  {"fn": "total", "args": [{"$list": [1, 2, 3, 4]}], "expect": 10},
+  {"fn": "total", "args": [{"$list": [281474976710654, 1]}], "expect": 281474976710655},
+  {"fn": "total", "args": [{"$list": [281474976710654, 1, 1]}], "expect": {"$revert": true}},
+  {"fn": "total", "args": [{"$list": [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]}]},
+  {"fn": "add_four", "args": [1], "expect": 5},
+  {"fn": "add_four", "args": [281474976710651], "expect": 281474976710655},
+  {"fn": "add_four", "args": [281474976710652], "expect": {"$revert": true}},
+  {"fn": "add_six", "args": [1], "expect": 7},
+  {"fn": "add_six", "args": [36]}
+]
