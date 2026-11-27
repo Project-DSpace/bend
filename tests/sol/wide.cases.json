@@ -1,0 +1,20 @@
+[
+  {"fn": "make", "args": [1, 2, 3, 4, 5], "expect": {"$": "Five", "a": 1, "b": 2, "c": 3, "d": 4, "e": 5}},
+  {"fn": "make", "args": [0, 0, 0, 0, 0], "expect": {"$": "Five", "a": 0, "b": 0, "c": 0, "d": 0, "e": 0}},
+  {"fn": "make", "args": [281474976710655, 0, 9007199254740991, 1, 2]},
+  {"fn": "pad", "args": [3, 4], "expect": {"$": "Five", "a": 3, "b": 4, "c": 7, "d": 0, "e": 7}},
+  {"fn": "pad", "args": [0, 0], "expect": {"$": "Five", "a": 0, "b": 0, "c": 0, "d": 0, "e": 7}},
+  {"fn": "pad", "args": [281474976710655, 1], "expect": {"$revert": true}},
+  {"fn": "turn", "args": [{"$": "Blank"}], "expect": {"$": "Blank"}},
+  {"fn": "turn", "args": [{"$": "Five", "a": 1, "b": 2, "c": 3, "d": 4, "e": 5}], "expect": {"$": "Five", "a": 5, "b": 1, "c": 2, "d": 3, "e": 4}},
+  {"fn": "turn", "args": [{"$": "Six", "n": 1, "on": true, "c": {"$": "Blue"}, "m": 2, "off": false, "k": 3}], "expect": {"$": "Six", "n": 3, "on": false, "c": {"$": "Blue"}, "m": 1, "off": true, "k": 2}},
+  {"fn": "turn", "args": [{"$": "Six", "n": 0, "on": false, "c": {"$": "Red"}, "m": 0, "off": true, "k": 9}]},
+  {"fn": "turn", "args": [{"$": "Six", "n": 7, "on": true, "c": {"$": "Green"}, "m": 8, "off": true, "k": 9}]},
+  {"fn": "turn", "args": [{"$": "Five", "a": 10, "b": 20, "c": 30, "d": 40, "e": 50}]},
+  {"fn": "total", "args": [{"$": "Blank"}], "expect": 0},
+  {"fn": "total", "args": [{"$": "Five", "a": 1, "b": 2, "c": 3, "d": 4, "e": 5}], "expect": 15},
+  {"fn": "total", "args": [{"$": "Six", "n": 1, "on": true, "c": {"$": "Blue"}, "m": 2, "off": false, "k": 3}], "expect": 6},
+  {"fn": "total", "args": [{"$": "Five", "a": 281474976710651, "b": 1, "c": 1, "d": 1, "e": 1}], "expect": 281474976710655},
+  {"fn": "total", "args": [{"$": "Five", "a": 281474976710651, "b": 1, "c": 1, "d": 1, "e": 2}], "expect": {"$revert": true}},
+  {"fn": "total", "args": [{"$": "Six", "n": 100, "on": false, "c": {"$": "Green"}, "m": 20, "off": false, "k": 3}]}
+]

@@ -1,0 +1,15 @@
+[
+  {"fn": "seven", "args": [], "expect": 7},
+  {"fn": "large", "args": [], "expect": 100000},
+  {"fn": "flag", "args": [], "expect": true},
+  {"fn": "shade", "args": [], "expect": {"$": "Green"}},
+  {"fn": "start", "args": [], "expect": {"$": "Cell", "shade": {"$": "Green"}, "count": 7}},
+  {"fn": "none", "args": [], "expect": {"$list": []}},
+  {"fn": "above", "args": [0], "expect": 7},
+  {"fn": "above", "args": [35], "expect": 42},
+  {"fn": "above", "args": [281474976710648], "expect": 281474976710655},
+  {"fn": "above", "args": [281474976710649], "expect": {"$revert": true}},
+  {"fn": "sum", "args": [], "expect": 100008},
+  {"fn": "start", "args": []},
+  {"fn": "sum", "args": []}
+]

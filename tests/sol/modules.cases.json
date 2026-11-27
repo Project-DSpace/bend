@@ -1,0 +1,23 @@
+{
+  "roots": ["twice", "shapes:area", "shapes_area", "grow", "mark", "unmark", "shapes:square"],
+  "cases": [
+    {"fn": "twice", "args": [{"$": "Dot"}], "expect": 0},
+    {"fn": "twice", "args": [{"$": "Box", "w": 3, "h": 4}], "expect": 24},
+    {"fn": "twice", "args": [{"$": "Box", "w": 16777215, "h": 16777217}], "expect": {"$revert": true}},
+    {"fn": "shapes:area", "args": [{"$": "Dot"}], "expect": 0},
+    {"fn": "shapes:area", "args": [{"$": "Box", "w": 3, "h": 4}], "expect": 12},
+    {"fn": "shapes:area", "args": [{"$": "Box", "w": 16777215, "h": 16777217}], "expect": 281474976710655},
+    {"fn": "shapes_area", "args": [12], "expect": 13},
+    {"fn": "shapes_area", "args": [0], "expect": 1},
+    {"fn": "grow", "args": [{"$": "Dot"}], "expect": {"$": "Box", "w": 1, "h": 1}},
+    {"fn": "grow", "args": [{"$": "Box", "w": 3, "h": 4}], "expect": {"$": "Box", "w": 4, "h": 5}},
+    {"fn": "grow", "args": [{"$": "Box", "w": 0, "h": 281474976710654}]},
+    {"fn": "grow", "args": [{"$": "Box", "w": 0, "h": 281474976710655}], "expect": {"$revert": true}},
+    {"fn": "mark", "args": [{"$": "Dot"}], "expect": {"$": "Dot"}},
+    {"fn": "mark", "args": [{"$": "Box", "w": 3, "h": 4}], "expect": {"$": "Dash"}},
+    {"fn": "unmark", "args": [{"$": "Dot"}], "expect": {"$": "Dot"}},
+    {"fn": "unmark", "args": [{"$": "Dash"}], "expect": {"$": "Box", "w": 2, "h": 2}},
+    {"fn": "shapes:square", "args": [6], "expect": {"$": "Box", "w": 6, "h": 6}},
+    {"fn": "shapes:square", "args": [0]}
+  ]
+}

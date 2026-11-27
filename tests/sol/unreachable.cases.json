@@ -1,0 +1,10 @@
+[
+  {"fn": "before", "args": [0, 0], "expect": {"$revert": true}},
+  {"fn": "before", "args": [1, 0], "expect": 0},
+  {"fn": "before", "args": [5, 0], "expect": 4},
+  {"fn": "before", "args": [281474976710655, 0]},
+  {"fn": "before_base", "args": [0, 0], "expect": {"$revert": true}},
+  {"fn": "before_base", "args": [1, 0], "expect": 0},
+  {"fn": "before_base", "args": [5, 0], "expect": 4},
+  {"fn": "before_base", "args": [281474976710655, 0]}
+]

@@ -1,0 +1,8 @@
+[
+  {"fn": "area", "args": [{"$": "Dot"}], "expect": 0},
+  {"fn": "area", "args": [{"$": "Box", "w": 3, "h": 4}], "expect": 12},
+  {"fn": "area", "args": [{"$": "Box", "w": 0, "h": 9}], "expect": 0},
+  {"fn": "area", "args": [{"$": "Box", "w": 16777216, "h": 16777216}], "expect": {"$revert": true}},
+  {"fn": "square", "args": [5], "expect": {"$": "Box", "w": 5, "h": 5}},
+  {"fn": "square", "args": [0]}
+]
