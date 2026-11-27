@@ -23,27 +23,29 @@
 // ran and matched; else each failure is named, the last line is `FAIL: p /
 // n` and the exit code is 1.
 //
-// A cases file is a JSON list of {"fn", "args", "expect", "depth"}: fn a
-// root by its book name, args and expect values as the .mjs holds them (a
-// number, true, false, {"$": "Tag", "field": value}), with {"$list": [..]}
-// for a List. Without expect, the .mjs answer is the expectation; with it,
-// the .mjs must give it too. "expect": {"$revert": true} says both sides
-// fail: the .mjs throws one of the runtime's fail-stops and the Solidity
-// reverts with the error that answers it. A case with "depth": n is a probe
-// of recursion depth: there the Solidity may revert (the EVM stack holds
-// 1024 slots), and a wrong answer still fails; the largest depth that gave
-// the right answer is printed. A fixture the writer must refuse holds, in
-// place of the list, {"refuse": <definition>, "roots": [..]}: the writer
-// must stop with exit code 1 and a stderr line `sol: <definition>: <feature>
-// is not supported`. refuse may be a list, where the feature lies in more
-// than one definition and the writer may name any of them.
+// A cases file is a JSON list of {"fn", "args", "expect", "depth"}, or
+// {"roots": [..], "cases": [..]} around that list: fn a root by its book
+// name, args and expect values as the .mjs holds them (a number, true,
+// false, {"$": "Tag", "field": value}), with {"$list": [..]} for a List.
+// Without expect, the .mjs answer is the expectation; with it, the .mjs
+// must give it too. "expect": {"$revert": true} says both sides fail: the
+// .mjs throws one of the runtime's fail-stops and the Solidity reverts with
+// the error that answers it. A case with "depth": n is a probe of recursion
+// depth: there the Solidity may fail with empty return data (the EVM stack
+// of 1024 slots, or the gas, ran out) and with nothing else, and a wrong
+// answer still fails; the largest depth that gave the right answer is
+// printed, and the run fails when no probe gave it. A fixture the writer
+// must refuse holds {"roots": [..], "refuse": <definition>, "feature":
+// <feature>}: the writer must stop with exit code 1 and a stderr line that
+// starts `sol: <definition>: <feature> is not supported`.
 //
 // A value's layout follows its type, and the .mjs shape names constructors,
-// not types, and <out>.sol.json holds no type of a field or a parameter. So
-// a constructor is looked up by name in every type of <out>.sol.json, among
-// those with exactly the value's fields; none or more than one fails the
-// case. In a type where no constructor has a field the value is the
-// constructor's position; in any other type it is a pointer.
+// not types. <out>.sol.json gives a type ref for each parameter and result
+// of a root and for each field: "Nat", "Bool", a type's name, or null. A
+// value's type is the ref where there is one; under a null it is the one
+// type that holds the value's tag, and none or more than one fails the
+// case. The type's "layout" then says whether the value is its
+// constructor's position or a pointer.
 
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -60,17 +62,34 @@ type Node = { $: string; [field: string]: Value | string };
 
 type Value = number | boolean | Node;
 
-type Ctor = { name: string; tag: number; fields: string[] };
+// a type ref of <out>.sol.json: "Nat", "Bool", a type's book name, or null
+// where the writer names no one datatype
+type Ref = string | null;
+
+// name: the full book name; tag: what the .mjs writes in "$"; position: the
+// constructor's place in its type, which is the word the Solidity holds
+type Ctor = {
+  name: string;
+  tag: string;
+  position: number;
+  fields: { name: string; type: Ref }[];
+};
+
+type Type = { layout: "position" | "pointer"; ctors: Ctor[] };
+
+type Root = { function: string; params: Ref[]; result: Ref };
 
 type Meta = {
   library: string;
-  roots: Record<string, { function: string; params: number }>;
-  types: Record<string, { ctors: Ctor[] }>;
+  roots: Record<string, Root>;
+  types: Record<string, Type>;
 };
 
 type Case = { fn: string; args: unknown[]; expect?: unknown; depth?: number };
 
-type Refuse = { refuse: string[]; roots: string[] };
+// a cases file: the cases, or the refusal the writer must give
+type Spec = { roots: string[] | null; cases: Case[] }
+  | { roots: string[] | null; refuse: string; feature: string };
 
 // what a case asks of the Solidity: the value, the value or a revert (a
 // depth probe), or a revert with one error
@@ -144,6 +163,10 @@ const ERRORS: [string, string][] = [
   ["bend: runtime fail-stop", "BendUnreachable()"],
 ];
 
+// The six settings of every test, written twice so that nothing on the
+// machine overrides them: in the project's foundry.toml, which is read over
+// a global foundry.toml, and in FORGE_ENV, which forge reads over both and
+// which replaces any such variable the machine sets.
 const TOML = `[profile.default]
 src = "src"
 test = "test"
@@ -156,6 +179,17 @@ optimizer = true
 optimizer_runs = 200
 via_ir = false
 `;
+
+const FORGE_ENV: Record<string, string> = {
+  FOUNDRY_PROFILE: "default",
+  FOUNDRY_LIBS: "[]",
+  FOUNDRY_SOLC: "0.8.30",
+  FOUNDRY_SOLC_VERSION: "0.8.30",
+  FOUNDRY_EVM_VERSION: "cancun",
+  FOUNDRY_OPTIMIZER: "true",
+  FOUNDRY_OPTIMIZER_RUNS: "200",
+  FOUNDRY_VIA_IR: "false",
+};
 
 const TEST_FILE = "Cases.t.sol";
 
@@ -204,11 +238,6 @@ function why(e: unknown): string {
 
 // Value
 // =====
-
-// A constructor's tag drops its namespace, as the .mjs spells it.
-function js_tag(k: string): string {
-  return k.slice(k.indexOf(":") + 1);
-}
 
 // A value of a cases file, or an answer of the .mjs, as the .mjs holds it:
 // {"$list": [..]} becomes Con and Nil, and anything that is no number, no
@@ -327,24 +356,42 @@ function meta_read(file: string, sol: string): Meta {
   if (!obj(m.roots) || !obj(m.types)) {
     bad("roots and types are objects");
   }
+  // a type ref: "Nat", "Bool", a type of this file, or null
+  const ref = (x: unknown): boolean => x === null || x === "Nat"
+    || x === "Bool" || (typeof x === "string" && Object.hasOwn(m.types, x));
   for (const [k, r] of Object.entries<any>(m.roots)) {
     if (!obj(r) || typeof r.function !== "string" || !IDENT.test(r.function)
-      || !nat(r.params)) {
-      bad("root " + k + " holds no function name and parameter count");
+      || !Array.isArray(r.params) || !("result" in r)) {
+      bad("root " + k + " holds no function name, params list and result");
+    }
+    if (![...r.params, r.result].every(ref)) {
+      bad("root " + k + " holds a type ref that is not \"Nat\", \"Bool\","
+        + " a type of the file or null");
     }
   }
   for (const [k, t] of Object.entries<any>(m.types)) {
-    if (!obj(t) || !Array.isArray(t.ctors)) {
-      bad("type " + k + " holds no ctors list");
+    if (!obj(t) || (t.layout !== "position" && t.layout !== "pointer")
+      || !Array.isArray(t.ctors)) {
+      bad("type " + k + " holds no layout (\"position\" or \"pointer\") and"
+        + " ctors list");
     }
-    for (const c of t.ctors) {
-      if (!obj(c) || typeof c.name !== "string" || !nat(c.tag)
-        || !Array.isArray(c.fields)
-        || c.fields.some((f: unknown) => typeof f !== "string")
-        || new Set(c.fields).size !== c.fields.length) {
-        bad("type " + k + " holds a constructor without name, tag and fields");
+    t.ctors.forEach((c: any, i: number) => {
+      if (!obj(c) || typeof c.name !== "string" || typeof c.tag !== "string"
+        || !nat(c.position) || !Array.isArray(c.fields)) {
+        bad("type " + k + " holds a constructor without name, tag, position"
+          + " and fields");
       }
-    }
+      if (c.position !== i) {
+        bad("constructor " + c.name + " of type " + k + " has the position "
+          + String(c.position) + " at place " + String(i) + " of the list");
+      }
+      if (!c.fields.every((f: any) => obj(f) && typeof f.name === "string"
+        && "type" in f && ref(f.type)) || new Set(c.fields.map((f: any) =>
+        f.name)).size !== c.fields.length) {
+        bad("constructor " + c.name + " of type " + k + " holds a field"
+          + " without a name of its own and a type ref");
+      }
+    });
     if (new Set(t.ctors.map((c: Ctor) => c.tag)).size !== t.ctors.length) {
       bad("type " + k + " holds one tag twice");
     }
@@ -352,87 +399,114 @@ function meta_read(file: string, sol: string): Meta {
   return m as Meta;
 }
 
-// The type and constructor of a value: by the constructor's name, among
-// the constructors with exactly the value's fields. boxed: the type holds
-// a field somewhere, so its values are pointers.
-function ctor_find(meta: Meta, v: Node): { ctor: Ctor; boxed: boolean } {
+// The type and constructor of a value at a place whose type ref is given,
+// or null for a Nat or a Bool, which is a plain word. The type is the ref
+// where there is one; under a null ref it is the one type that holds the
+// value's tag. A value that is not of the ref's type, a tag in no type or
+// in two, and fields that are not the constructor's each stop the case.
+function value_ctor(meta: Meta, v: Value, ref: Ref,
+  at: string): { type: Type; ctor: Ctor } | null {
+  const word = typeof v === "number" ? "Nat" : typeof v === "boolean" ? "Bool"
+    : null;
+  if (word !== null || ref === "Nat" || ref === "Bool") {
+    if (ref !== null && ref !== word) {
+      throw new Error(at + ": the .sol.json has a " + ref + " here; the"
+        + " value is " + clip(value_show(v)));
+    }
+    return null;
+  }
+  const node = v as Node;
+  const held = Object.keys(meta.types).filter((k) =>
+    meta.types[k].ctors.some((c) => c.tag === node.$));
+  if (ref === null && held.length !== 1) {
+    throw new Error(at + ": the .sol.json has no type ref here, and the"
+      + " constructor " + node.$ + (held.length === 0 ? " is in no type of it"
+      : " is in its types " + held.join(" and ")));
+  }
+  const name = ref ?? held[0];
+  const type = meta.types[name];
+  const ctor = type.ctors.find((c) => c.tag === node.$);
+  if (ctor === undefined) {
+    throw new Error(at + ": the .sol.json has a " + name + " here, which"
+      + " has no constructor " + node.$);
+  }
   const key = (fs: string[]): string => [...fs].sort().join(", ");
-  const named = Object.entries(meta.types).flatMap(([type, t]) =>
-    t.ctors.filter((c) => js_tag(c.name) === v.$).map((ctor) => ({ type,
-      ctor, boxed: t.ctors.some((c) => c.fields.length > 0) })));
-  const hits = named.filter((h) =>
-    key(h.ctor.fields) === key(value_fields(v)));
-  if (named.length === 0) {
-    throw new Error("the constructor " + v.$ + " is in no type of the"
-      + " .sol.json");
+  const want = key(ctor.fields.map((f) => f.name));
+  if (key(value_fields(node)) !== want) {
+    throw new Error(at + ": " + node.$ + " has the fields {"
+      + key(value_fields(node)) + "} in the value and {" + want
+      + "} in the .sol.json");
   }
-  if (hits.length === 0) {
-    throw new Error("the constructor " + v.$ + " has the fields {"
-      + key(value_fields(v)) + "} in the value and " + named.map((h) => "{"
-      + key(h.ctor.fields) + "} in " + h.type).join(", ")
-      + " in the .sol.json");
+  if (type.layout === "position" && ctor.fields.length > 0) {
+    throw new Error(at + ": the .sol.json gives " + name + " the layout"
+      + " position, and its constructor " + node.$ + " has fields");
   }
-  if (hits.length > 1) {
-    throw new Error("the constructor " + v.$ + " is ambiguous: the types "
-      + hits.map((h) => h.type).join(" and ") + " both hold it with these"
-      + " fields");
-  }
-  return hits[0];
+  return { type, ctor };
 }
 
 // Cases
 // =====
 
-function cases_read(file: string): Case[] | Refuse {
+// A cases file in one of its three forms: a list of cases; {"roots",
+// "cases"}; or the refusal {"roots", "refuse", "feature"}. A key that is
+// none of these stops the fixture, so a misspelt one is never passed over.
+function cases_read(file: string): Spec {
   const bad = (what: string): never => {
     throw new Error(path.basename(file) + ": " + what);
   };
-  const strs = (x: unknown): x is string[] => Array.isArray(x)
-    && x.every((s) => typeof s === "string" && s !== "");
-  let raw: unknown;
+  const str = (x: unknown): x is string => typeof x === "string" && x !== "";
+  let raw: any;
   try {
     raw = JSON.parse(fs.readFileSync(file, "utf8"));
   } catch (e) {
     bad(why(e));
   }
-  if (Array.isArray(raw)) {
-    raw.forEach((c, i) => {
-      const at = "case " + String(i);
-      if (c === null || typeof c !== "object" || Array.isArray(c)) {
-        bad(at + " is no object");
-      }
-      const extra = Object.keys(c).filter((k) =>
-        !["fn", "args", "expect", "depth"].includes(k));
-      if (extra.length > 0) {
-        bad(at + " holds the unknown key " + extra.join(", "));
-      }
-      if (typeof c.fn !== "string" || !Array.isArray(c.args)) {
-        bad(at + " holds no fn name and args list");
-      }
-      if (c.depth !== undefined && !(Number.isSafeInteger(c.depth)
-        && c.depth >= 0)) {
-        bad(at + ": depth is no count");
-      }
-    });
-    if (raw.length === 0) {
-      bad("no case");
-    }
-    return raw as Case[];
+  if (raw === null || typeof raw !== "object") {
+    bad("neither a list of cases nor an object");
   }
-  if (raw === null || typeof raw !== "object" || !("refuse" in raw)) {
-    bad("neither a list of cases nor {\"refuse\": ..}");
-  }
-  const r = raw as Record<string, unknown>;
-  const extra = Object.keys(r).filter((k) => !["refuse", "roots"].includes(k));
+  const list = Array.isArray(raw);
+  const kind = list || "cases" in raw ? "cases" : "refuse";
+  const keys = kind === "cases" ? ["roots", "cases"]
+    : ["roots", "refuse", "feature"];
+  const extra = list ? [] : Object.keys(raw).filter((k) => !keys.includes(k));
   if (extra.length > 0) {
-    bad("the unknown key " + extra.join(", "));
+    bad("the unknown key " + extra.join(", ") + " beside " + keys.join(", "));
   }
-  const refuse = typeof r.refuse === "string" ? [r.refuse] : r.refuse;
-  const roots = r.roots ?? [];
-  if (!strs(refuse) || refuse.length === 0 || !strs(roots)) {
-    bad("refuse is a definition or a list of them, roots a list of names");
+  const roots = list || raw.roots === undefined ? null : raw.roots;
+  if (roots !== null && !(Array.isArray(roots) && roots.length > 0
+    && roots.every(str))) {
+    bad("roots is a list of names");
   }
-  return { refuse: refuse as string[], roots: roots as string[] };
+  if (kind === "refuse") {
+    if (!str(raw.refuse) || !str(raw.feature)) {
+      bad("a refusal holds \"refuse\", one definition, and \"feature\", the"
+        + " feature the writer names");
+    }
+    return { roots, refuse: raw.refuse, feature: raw.feature };
+  }
+  const cases = list ? raw : raw.cases;
+  if (!Array.isArray(cases) || cases.length === 0) {
+    bad("no case");
+  }
+  cases.forEach((c: any, i: number) => {
+    const at = "case " + String(i);
+    if (c === null || typeof c !== "object" || Array.isArray(c)) {
+      bad(at + " is no object");
+    }
+    const more = Object.keys(c).filter((k) =>
+      !["fn", "args", "expect", "depth"].includes(k));
+    if (more.length > 0) {
+      bad(at + " holds the unknown key " + more.join(", "));
+    }
+    if (typeof c.fn !== "string" || !Array.isArray(c.args)) {
+      bad(at + " holds no fn name and args list");
+    }
+    if (c.depth !== undefined && !(Number.isSafeInteger(c.depth)
+      && c.depth >= 0)) {
+      bad(at + ": depth is no count");
+    }
+  });
+  return { roots, cases: cases as Case[] };
 }
 
 // What the case asks of the Solidity, from the .mjs: its answer (which an
@@ -445,8 +519,8 @@ function case_want(meta: Meta, defs: Record<string, unknown>,
     throw new Error(c.fn + " is no root of the .sol.json");
   }
   const args = c.args.map((a, i) => value_plain(a, "args[" + String(i) + "]"));
-  if (args.length !== root.params) {
-    throw new Error(c.fn + " takes " + String(root.params)
+  if (args.length !== root.params.length) {
+    throw new Error(c.fn + " takes " + String(root.params.length)
       + " arguments in the .sol.json; the case gives " + String(args.length));
   }
   const f = Object.hasOwn(defs, c.fn) ? defs[c.fn] : undefined;
@@ -504,50 +578,56 @@ function sol_lit(v: number | boolean): string {
   return typeof v === "number" ? String(v) : v ? "1" : "0";
 }
 
-// Builds a value, fields first, and answers the expression that holds it:
-// a literal, or the slot of v that took the pointer.
-function sol_build(g: Gen, v: Value): string {
+// Builds a value of the type ref, fields first, and answers the expression
+// that holds it: a literal, or the slot of v that took the pointer.
+function sol_build(g: Gen, v: Value, ref: Ref, at: string): string {
   g.weight += 1;
-  if (typeof v !== "object") {
-    return sol_lit(v);
+  const hit = value_ctor(g.meta, v, ref, at);
+  if (hit === null) {
+    return sol_lit(v as number | boolean);
   }
-  const { ctor, boxed } = ctor_find(g.meta, v);
-  if (!boxed) {
-    return String(ctor.tag);
+  const { type, ctor } = hit;
+  if (type.layout === "position") {
+    return String(ctor.position);
   }
   const L = g.meta.library;
-  const fs = ctor.fields.map((f) => sol_build(g, v[f] as Value));
+  const fs = ctor.fields.map((f) => sol_build(g, (v as Node)[f.name] as Value,
+    f.type, at + "." + f.name));
   const slot = "v[" + String(g.built++) + "]";
   if (fs.length <= 4) {
     g.pre.push(slot + " = " + L + ".bend_mk" + String(fs.length) + "("
-      + [String(ctor.tag), ...fs].join(", ") + ");");
+      + [String(ctor.position), ...fs].join(", ") + ");");
   } else {
     g.pre.push("{",
       "    uint256[] memory fs = new uint256[](" + String(fs.length) + ");",
       ...fs.map((f, i) => "    fs[" + String(i) + "] = " + f + ";"),
-      "    " + slot + " = " + L + ".bend_mkn(" + String(ctor.tag) + ", fs);",
+      "    " + slot + " = " + L + ".bend_mkn(" + String(ctor.position)
+        + ", fs);",
       "}");
   }
   return slot;
 }
 
-// Checks the word in expr against want. Each check that fails returns its
-// own number (from 1), and g.checks holds what that check reads.
-function sol_check(g: Gen, expr: string, want: Value, at: string): void {
+// Checks the word in expr against want, a value of the type ref. Each check
+// that fails returns its own number (from 1), and g.checks holds what that
+// check reads.
+function sol_check(g: Gen, expr: string, want: Value, ref: Ref,
+  at: string): void {
   g.weight += 2;
   const miss = (what: string): string => {
     g.checks.push(at + " is not " + what);
     return "return " + String(g.checks.length) + ";";
   };
-  if (typeof want !== "object") {
-    g.post.push("if (" + expr + " != " + sol_lit(want) + ") "
-      + miss(String(want)));
+  const hit = value_ctor(g.meta, want, ref, at);
+  if (hit === null) {
+    g.post.push("if (" + expr + " != " + sol_lit(want as number | boolean)
+      + ") " + miss(String(want)));
     return;
   }
-  const { ctor, boxed } = ctor_find(g.meta, want);
-  if (!boxed) {
-    g.post.push("if (" + expr + " != " + String(ctor.tag) + ") "
-      + miss(want.$));
+  const { type, ctor } = hit;
+  if (type.layout === "position") {
+    g.post.push("if (" + expr + " != " + String(ctor.position) + ") "
+      + miss(ctor.tag));
     return;
   }
   // A position read as a pointer would read the tag from the words under
@@ -557,33 +637,39 @@ function sol_check(g: Gen, expr: string, want: Value, at: string): void {
   const slot = "w[" + String(g.walked++) + "]";
   g.post.push(slot + " = " + expr + ";",
     "if (" + slot + " < " + String(HEAP) + ") " + miss("a pointer"),
-    "if (" + L + ".bend_tag(" + slot + ") != " + String(ctor.tag) + ") "
-      + miss("a " + want.$));
+    "if (" + L + ".bend_tag(" + slot + ") != " + String(ctor.position) + ") "
+      + miss("a " + ctor.tag));
   ctor.fields.forEach((f, i) => sol_check(g, L + ".bend_fld(" + slot + ", "
-    + String(i) + ")", want[f] as Value, at + "." + f));
+    + String(i) + ")", (want as Node)[f.name] as Value, f.type, at + "."
+    + f.name));
 }
 
 // A case's two functions. case_<n> builds the arguments, calls the root and
 // answers 0 when the result is the expectation, else the number of the
 // check that failed; it reverts when the root does. test_c<n> calls it
 // through a staticcall, so a revert is seen and not passed on, and reverts
-// itself unless the outcome is the one the case asks for. A depth probe has
-// test_d<n> too, which passes only on the right answer.
+// itself unless the outcome is the one the case asks for. A depth probe's
+// test_c<n> also passes when the call failed with no return data: the EVM
+// gives none when the stack or the gas runs out, and a Solidity revert or
+// panic always gives some, so BendUnreachable(), BendNatTooLarge() and a
+// panic fail there. The probe has test_d<n> too, which passes only on the
+// right answer.
 function sol_case(meta: Meta, at: number, c: Case, args: Value[],
   want: Want): Row {
   const g: Gen = { meta, pre: [], post: [], built: 0, walked: 0, checks: [],
     weight: 8 };
   const id = String(at);
-  const xs = args.map((a) => sol_build(g, a));
-  const call = meta.library + "." + meta.roots[c.fn].function + "("
-    + xs.join(", ") + ")";
+  const root = meta.roots[c.fn];
+  const xs = args.map((a, i) => sol_build(g, a, root.params[i], "args["
+    + String(i) + "]"));
+  const call = meta.library + "." + root.function + "(" + xs.join(", ") + ")";
   const body = [...g.built === 0 ? []
     : ["uint256[] memory v = new uint256[](" + String(g.built) + ");"],
   ...g.pre];
   if (want.kind === "revert") {
     body.push("return " + call + ";");
   } else {
-    sol_check(g, "r", want.value, "the result");
+    sol_check(g, "r", want.value, root.result, "the result");
     body.push("uint256 r = " + call + ";", ...g.walked === 0 ? []
       : ["uint256[] memory w = new uint256[](" + String(g.walked) + ");"],
     ...g.post, "return 0;");
@@ -601,7 +687,8 @@ function sol_case(meta: Meta, at: number, c: Case, args: Value[],
         + want.error + "\"))))) revert WrongRevert(" + id + ");"]]]
     : want.kind === "depth"
     ? [["test_c" + id, ["(bool ok, bytes memory out) = " + run,
-      "if (!ok) return;", ...match.slice(1)]],
+      "if (!ok) {", "    if (out.length != 0) revert WrongRevert(" + id + ");",
+      "    return;", "}", ...match.slice(1)]],
     ["test_d" + id, ["(bool ok, bytes memory out) = " + run, ...match]]]
     : [["test_c" + id, ["(bool ok, bytes memory out) = " + run, ...match]]];
   const said = c.fn + "(" + args.map(value_show).join(", ") + ")";
@@ -745,7 +832,7 @@ function forge_size(dir: string, count: number): number | null {
 async function forge_judge(fx: Fixture, dir: string, rows: Row[],
   groups: number, out: Out): Promise<void> {
   const got = await lib.exec("forge", ["test", "--root", dir, "--json"],
-    undefined, FORGE_TIME, { FOUNDRY_PROFILE: "default" }, dir);
+    undefined, FORGE_TIME, FORGE_ENV, dir);
   if (got.code === 255 && /ENOENT/.test(got.err)) {
     throw new Error("forge is not on PATH");
   }
@@ -805,28 +892,32 @@ async function forge_judge(fx: Fixture, dir: string, rows: Row[],
 // Fixture
 // =======
 
-// The writer must stop: exit code 1 and the line that names a definition.
-function refuse_judge(spec: Refuse, got: lib.Exec): string {
+// The writer must stop: exit code 1, and a stderr line that starts with the
+// refusal of that feature in that definition.
+function refuse_judge(refuse: string, feature: string,
+  got: lib.Exec): string {
+  const want = "sol: " + refuse + ": " + feature + " is not supported";
   const line = got.err.split("\n").map((l) => l.replace(/\r$/, ""))
-    .find((l) => spec.refuse.some((d) => l.startsWith("sol: " + d + ": ")
-      && l.endsWith(" is not supported")));
+    .find((l) => l.startsWith(want));
   if (got.code !== 1 || line === undefined) {
-    throw new Error("the writer must stop with exit code 1 and the line"
-      + " `sol: <definition>: <feature> is not supported` for "
-      + spec.refuse.join(" or ") + "; it gave exit code " + String(got.code)
+    throw new Error("the writer must stop with exit code 1 and a line that"
+      + " starts `" + want + "`; it gave exit code " + String(got.code)
       + " and:\n" + tail(got.err));
   }
   return line;
 }
 
-// One fixture. A failure of the whole fixture (an output not written, a
-// file not read, forge's report not usable) fails all of its cases.
-async function fixture_run(fx: Fixture, tmp: string): Promise<Out> {
+// One fixture, the at-th of the run. A failure of the whole fixture (an
+// output not written, a file not read, forge's report not usable) fails all
+// of its cases. The roots are those of the command line, else the cases
+// file's "roots", else the distinct fn names of its cases.
+async function fixture_run(fx: Fixture, at: number,
+  tmp: string): Promise<Out> {
   const out: Out = { pass: 0, total: 1, fails: [], depths: [], notes: [] };
   try {
     const spec = cases_read(fx.cases);
-    out.total = Array.isArray(spec) ? spec.length : 1;
-    const dir = path.join(tmp, fx.name);
+    out.total = "cases" in spec ? spec.cases.length : 1;
+    const dir = path.join(tmp, String(at) + "_" + fx.name);
     fs.mkdirSync(path.join(dir, "src"), { recursive: true });
     fs.mkdirSync(path.join(dir, "test"), { recursive: true });
     const mjs = path.join(dir, fx.name + ".mjs");
@@ -836,15 +927,15 @@ async function fixture_run(fx: Fixture, tmp: string): Promise<Out> {
       throw new Error("-o " + path.basename(mjs) + " failed (exit code "
         + String(js.code) + "):\n" + tail(js.err));
     }
-    const roots = fx.roots ?? (Array.isArray(spec)
-      ? [...new Set(spec.map((c) => c.fn))] : spec.roots);
+    const roots = fx.roots ?? spec.roots ?? ("cases" in spec
+      ? [...new Set(spec.cases.map((c) => c.fn))] : []);
     if (roots.length === 0) {
-      throw new Error("no roots: give --roots, or \"roots\" beside"
-        + " \"refuse\"");
+      throw new Error("no roots: give --roots, or \"roots\" in the cases"
+        + " file");
     }
     const so = await bend([fx.bend, "-o", sol, "--roots", roots.join(",")]);
-    if (!Array.isArray(spec)) {
-      out.notes.push(clip(refuse_judge(spec, so)));
+    if (!("cases" in spec)) {
+      out.notes.push(clip(refuse_judge(spec.refuse, spec.feature, so)));
       out.pass = 1;
       return out;
     }
@@ -858,7 +949,7 @@ async function fixture_run(fx: Fixture, tmp: string): Promise<Out> {
     const defs = (await import(url.pathToFileURL(mjs).href)).default as
       Record<string, unknown>;
     const rows: Row[] = [];
-    spec.forEach((c, i) => {
+    spec.cases.forEach((c, i) => {
       try {
         const { args, want } = case_want(meta, defs, c);
         rows.push(sol_case(meta, i, c, args, want));
@@ -1004,7 +1095,8 @@ function depth_say(depths: Depth[]): void {
   for (const fn of fns) {
     console.log("depth " + fn + ": " + depths.filter((d) => d.name + " "
       + d.fn === fn).sort((a, b) => a.depth - b.depth).map((d) =>
-      String(d.depth) + (d.ok ? " right" : " reverted")).join(", "));
+      String(d.depth) + (d.ok ? " right" : " out of stack or gas"))
+      .join(", "));
   }
   const best = Math.max(-1, ...depths.filter((d) => d.ok).map((d) =>
     d.depth));
@@ -1015,15 +1107,21 @@ function depth_say(depths: Depth[]): void {
 }
 
 // PASS: n / n only when every case passed, there is a case, and nothing
-// failed; anything else is FAIL and exit code 1.
+// failed; anything else is FAIL and exit code 1. A run whose depth probes
+// all ran out of stack or gas has measured no depth, and fails for that.
 function verdict(outs: Out[]): never {
   const pass = outs.reduce((n, o) => n + o.pass, 0);
   const total = outs.reduce((n, o) => n + o.total, 0);
   const fails = outs.flatMap((o) => o.fails);
+  const depths = outs.flatMap((o) => o.depths);
+  if (depths.length > 0 && !depths.some((d) => d.ok)) {
+    fails.push("no depth probe gave the right answer: each of the "
+      + String(depths.length) + " ran out of stack or gas");
+  }
   for (const f of fails) {
     console.log("FAIL " + f);
   }
-  depth_say(outs.flatMap((o) => o.depths));
+  depth_say(depths);
   const ok = total > 0 && pass === total && fails.length === 0;
   console.log((ok ? "PASS: " : "FAIL: ") + String(pass) + " / "
     + String(total));
@@ -1045,8 +1143,8 @@ if (import.meta.main) {
         outs.push({ pass: 0, total: 1, fails: [what], depths: [],
           notes: [] });
       }
-      for (const fx of fixtures) {
-        const out = await fixture_run(fx, tmp);
+      for (const [at, fx] of fixtures.entries()) {
+        const out = await fixture_run(fx, at, tmp);
         console.log(fx.name + ": " + String(out.pass) + " / "
           + String(out.total));
         for (const note of out.notes) {

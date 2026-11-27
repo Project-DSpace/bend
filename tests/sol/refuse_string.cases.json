@@ -1,1 +1,1 @@
-{"refuse": ["letters", "String.length"], "roots": ["size"]}
+{"roots": ["size"], "refuse": "letters", "feature": "a string or Char"}

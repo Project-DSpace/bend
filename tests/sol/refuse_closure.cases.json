@@ -1,1 +1,1 @@
-{"refuse": ["helper", "run"], "roots": ["total"]}
+{"roots": ["total"], "refuse": "helper", "feature": "a closure or partial application"}

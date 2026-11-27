@@ -2,8 +2,8 @@
 # of is_odd and is_odd ends in a call of is_even, so the JavaScript writer
 # makes one loop of the two. Only @unsafe definitions may call each other
 # this way. start, the root, is outside the cycle. The Solidity writer must
-# stop with exit code 1 and name a definition on the cycle (is_even or
-# is_odd), never start. The JavaScript writer accepts this file.
+# stop with exit code 1 and name is_even, the member of the cycle that
+# start calls, never start. The JavaScript writer accepts this file.
 import Base
 
 @unsafe
