@@ -1,0 +1,12 @@
+Bend with a Solidity writer
+
+This repository is a fork of Bend (https://github.com/bendlang/bend),
+made from the upstream tag v2.0.39
+(commit a3efe8a3801f423827424227172eed9802c5e6cb).
+
+Purpose of the fork: it adds a writer that outputs Solidity for pure
+definitions.
+
+Files changed from upstream v2.0.39:
+
+  NOTICE    added (this file)
