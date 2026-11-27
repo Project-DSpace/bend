@@ -20,6 +20,15 @@
 //                                 each line `<file.bend> <sha256>` (a third
 //                                 word `js`: of -o x.js, else of -o x.mjs)
 //   --keep                        leave the temp folder in place
+//   --bin <bend>                  run this bend, a binary built from this
+//                                 checkout (bun build --compile), in place
+//                                 of bend2/main.ts under bun
+//
+// The bytes of a module depend on how the compiler itself runs: the
+// JavaScript runtime that it writes holds the text of some of the
+// compiler's own functions, and a compiled bend holds other text of them
+// than bun gives for bend2/main.ts. So a list whose sha256 a compiled bend
+// made is checked with --bin.
 //
 // The last line is `PASS: n / n` and the exit code 0 only when every case
 // ran and matched; else each failure is named, the last line is `FAIL: p /
@@ -144,6 +153,7 @@ type Opts = {
   roots: string | null;
   cases: string | null;
   same: string | null;
+  bin: string | null;
   keep: boolean;
 };
 
@@ -220,16 +230,23 @@ const BEND_TIME = 5 * 60 * 1000;
 const FORGE_TIME = 15 * 60 * 1000;
 
 const USAGE = `usage:
-  bun gates/sol.ts [--keep]
+  bun gates/sol.ts [--keep] [--bin <bend>]
   bun gates/sol.ts --bend <file.bend> --roots <a,b> --cases <file.json> [--keep]
-  bun gates/sol.ts --same-js <list> [--keep]
+    [--bin <bend>]
+  bun gates/sol.ts --same-js <list> [--keep] [--bin <bend>]
 `;
 
 // Run
 // ===
 
+// The bend of --bin, or null for this checkout's bend2/main.ts under the bun
+// that runs the gate.
+let BEND_BIN: string | null = null;
+
 function bend(args: string[]): Promise<lib.Exec> {
-  return lib.exec(process.execPath, [MAIN, ...args], undefined, BEND_TIME,
+  const [bin, head] = BEND_BIN === null ? [process.execPath, [MAIN]]
+    : [BEND_BIN, []];
+  return lib.exec(bin, [...head, ...args], undefined, BEND_TIME,
     { BEND_NO_TELEMETRY: "1" });
 }
 
@@ -1128,10 +1145,10 @@ function usage(msg: string): never {
 
 function opts_read(argv: string[]): Opts {
   const o: Opts = { bend: null, roots: null, cases: null, same: null,
-    keep: false };
-  const keys = new Map<string, "bend" | "roots" | "cases" | "same">([
+    bin: null, keep: false };
+  const keys = new Map<string, "bend" | "roots" | "cases" | "same" | "bin">([
     ["--bend", "bend"], ["--roots", "roots"], ["--cases", "cases"],
-    ["--same-js", "same"]]);
+    ["--same-js", "same"], ["--bin", "bin"]]);
   for (let i = 0; i < argv.length; i += 1) {
     const key = keys.get(argv[i]);
     if (argv[i] === "--keep") {
@@ -1151,6 +1168,10 @@ function opts_read(argv: string[]): Opts {
   }
   if (o.same !== null && one !== 0) {
     usage("--same-js stands alone");
+  }
+  if (o.bin !== null && !(fs.existsSync(o.bin)
+    && fs.statSync(o.bin).isFile())) {
+    usage("--bin " + o.bin + " is no file");
   }
   return o;
 }
@@ -1195,6 +1216,10 @@ function verdict(outs: Out[]): never {
 
 if (import.meta.main) {
   const opts = opts_read(process.argv.slice(2));
+  if (opts.bin !== null) {
+    BEND_BIN = path.resolve(opts.bin);
+    console.log("bend: " + BEND_BIN);
+  }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bend-sol-"));
   const outs: Out[] = [];
   try {
