@@ -1,0 +1,5 @@
+[
+  {"fn": "total", "args": [0], "expect": 2},
+  {"fn": "total", "args": [5], "expect": 7},
+  {"fn": "total", "args": [40], "expect": 42}
+]

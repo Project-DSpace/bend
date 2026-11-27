@@ -1,0 +1,12 @@
+[
+  {"fn": "climb", "args": [0], "expect": 0},
+  {"fn": "climb", "args": [3], "expect": 3},
+  {"fn": "climb", "args": [10], "expect": 10, "depth": 10},
+  {"fn": "climb", "args": [100], "expect": 100, "depth": 100},
+  {"fn": "climb", "args": [1000], "expect": 1000, "depth": 1000},
+  {"fn": "span", "args": [0], "expect": 0},
+  {"fn": "span", "args": [3], "expect": 3},
+  {"fn": "span", "args": [10], "expect": 10, "depth": 10},
+  {"fn": "span", "args": [100], "expect": 100, "depth": 100},
+  {"fn": "span", "args": [1000], "expect": 1000, "depth": 1000}
+]

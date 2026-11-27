@@ -1,0 +1,22 @@
+[
+  {"fn": "bump", "args": [0], "expect": 1},
+  {"fn": "bump", "args": [41], "expect": 42},
+  {"fn": "bump", "args": [281474976710654], "expect": 281474976710655},
+  {"fn": "bump", "args": [281474976710655], "expect": {"$revert": true}},
+  {"fn": "step", "args": [0], "expect": 1},
+  {"fn": "step", "args": [281474976710654], "expect": 281474976710655},
+  {"fn": "step", "args": [281474976710655], "expect": {"$revert": true}},
+  {"fn": "twice", "args": [21], "expect": 42},
+  {"fn": "twice", "args": [140737488355327], "expect": 281474976710654},
+  {"fn": "twice", "args": [140737488355328], "expect": {"$revert": true}},
+  {"fn": "times", "args": [6, 7], "expect": 42},
+  {"fn": "times", "args": [0, 281474976710655], "expect": 0},
+  {"fn": "times", "args": [16777215, 16777217], "expect": 281474976710655},
+  {"fn": "times", "args": [16777216, 16777216], "expect": {"$revert": true}},
+  {"fn": "minus", "args": [5, 3], "expect": 2},
+  {"fn": "minus", "args": [3, 5], "expect": 0},
+  {"fn": "minus", "args": [281474976710655, 1], "expect": 281474976710654},
+  {"fn": "under", "args": [281474976710654, 281474976710655], "expect": true},
+  {"fn": "under", "args": [281474976710655, 281474976710655], "expect": false},
+  {"fn": "under", "args": [281474976710655, 0], "expect": false}
+]

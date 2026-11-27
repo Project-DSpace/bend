@@ -1,0 +1,22 @@
+[
+  {"fn": "rank", "args": [{"$": "Red"}], "expect": 1},
+  {"fn": "rank", "args": [{"$": "Orange"}], "expect": 2},
+  {"fn": "rank", "args": [{"$": "Yellow"}], "expect": 3},
+  {"fn": "rank", "args": [{"$": "Green"}], "expect": 4},
+  {"fn": "rank", "args": [{"$": "Blue"}], "expect": 5},
+  {"fn": "next", "args": [{"$": "Red"}], "expect": {"$": "Orange"}},
+  {"fn": "next", "args": [{"$": "Orange"}], "expect": {"$": "Yellow"}},
+  {"fn": "next", "args": [{"$": "Yellow"}], "expect": {"$": "Green"}},
+  {"fn": "next", "args": [{"$": "Green"}], "expect": {"$": "Blue"}},
+  {"fn": "next", "args": [{"$": "Blue"}], "expect": {"$": "Red"}},
+  {"fn": "warm", "args": [{"$": "Red"}], "expect": true},
+  {"fn": "warm", "args": [{"$": "Orange"}], "expect": true},
+  {"fn": "warm", "args": [{"$": "Yellow"}], "expect": true},
+  {"fn": "warm", "args": [{"$": "Green"}], "expect": false},
+  {"fn": "warm", "args": [{"$": "Blue"}], "expect": false},
+  {"fn": "calm", "args": [{"$": "Red"}], "expect": {"$": "Blue"}},
+  {"fn": "calm", "args": [{"$": "Orange"}], "expect": {"$": "Green"}},
+  {"fn": "calm", "args": [{"$": "Yellow"}], "expect": {"$": "Yellow"}},
+  {"fn": "calm", "args": [{"$": "Green"}], "expect": {"$": "Green"}},
+  {"fn": "calm", "args": [{"$": "Blue"}], "expect": {"$": "Blue"}}
+]

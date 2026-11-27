@@ -1,0 +1,24 @@
+[
+  {"fn": "count", "args": [{"$list": []}], "expect": {"$": "Sum", "lead": {"$": "Unset"}, "warm": 0, "cool": 0}},
+  {"fn": "count", "args": [{"$list": [{"$": "Red"}]}], "expect": {"$": "Sum", "lead": {"$": "Warm"}, "warm": 1, "cool": 0}},
+  {"fn": "count", "args": [{"$list": [{"$": "Blue"}]}], "expect": {"$": "Sum", "lead": {"$": "Cool"}, "warm": 0, "cool": 1}},
+  {"fn": "count", "args": [{"$list": [{"$": "Green"}]}], "expect": {"$": "Sum", "lead": {"$": "Unset"}, "warm": 0, "cool": 0}},
+  {"fn": "count", "args": [{"$list": [{"$": "Red"}, {"$": "Blue"}]}], "expect": {"$": "Sum", "lead": {"$": "Level"}, "warm": 1, "cool": 1}},
+  {"fn": "count", "args": [{"$list": [{"$": "Blue"}, {"$": "Red"}, {"$": "Red"}]}], "expect": {"$": "Sum", "lead": {"$": "Warm"}, "warm": 2, "cool": 1}},
+  {"fn": "count", "args": [{"$list": [
+    {"$": "Red"}, {"$": "Green"}, {"$": "Blue"}, {"$": "Blue"},
+    {"$": "Red"}, {"$": "Blue"}, {"$": "Green"}, {"$": "Blue"},
+    {"$": "Red"}, {"$": "Red"}, {"$": "Blue"}, {"$": "Blue"}
+  ]}]},
+  {"fn": "tally", "args": [{"$list": []}, {"$": "Sum", "lead": {"$": "Warm"}, "warm": 7, "cool": 2}], "expect": {"$": "Sum", "lead": {"$": "Warm"}, "warm": 7, "cool": 2}},
+  {"fn": "tally", "args": [{"$list": [{"$": "Red"}, {"$": "Red"}]}, {"$": "Sum", "lead": {"$": "Cool"}, "warm": 1, "cool": 3}], "expect": {"$": "Sum", "lead": {"$": "Level"}, "warm": 3, "cool": 3}},
+  {"fn": "tally", "args": [{"$list": [{"$": "Green"}, {"$": "Green"}]}, {"$": "Sum", "lead": {"$": "Level"}, "warm": 4, "cool": 4}], "expect": {"$": "Sum", "lead": {"$": "Level"}, "warm": 4, "cool": 4}},
+  {"fn": "tally", "args": [{"$list": [{"$": "Blue"}]}, {"$": "Sum", "lead": {"$": "Unset"}, "warm": 0, "cool": 0}], "expect": {"$": "Sum", "lead": {"$": "Cool"}, "warm": 0, "cool": 1}},
+  {"fn": "finish", "args": [{"$list": [{"$": "Red"}, {"$": "Blue"}, {"$": "Red"}]}, 3], "expect": {"$": "Warm"}},
+  {"fn": "finish", "args": [{"$list": [{"$": "Red"}, {"$": "Blue"}, {"$": "Red"}]}, 4], "expect": {"$": "Unset"}},
+  {"fn": "finish", "args": [{"$list": [{"$": "Red"}, {"$": "Blue"}, {"$": "Red"}]}, 0], "expect": {"$": "Warm"}},
+  {"fn": "finish", "args": [{"$list": [{"$": "Blue"}, {"$": "Blue"}, {"$": "Red"}]}, 2], "expect": {"$": "Cool"}},
+  {"fn": "finish", "args": [{"$list": [{"$": "Red"}, {"$": "Blue"}]}, 2], "expect": {"$": "Level"}},
+  {"fn": "finish", "args": [{"$list": []}, 0], "expect": {"$": "Unset"}},
+  {"fn": "finish", "args": [{"$list": []}, 1], "expect": {"$": "Unset"}}
+]
