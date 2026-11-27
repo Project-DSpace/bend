@@ -4,8 +4,10 @@
 # number less 2. rung has arms for 0n, 1n and 4n and a default that binds
 # the whole number: the default also answers for 2 and 3. near_zero has
 # constant arms and a Bool result. halve calls itself under 2n+p, and monus
-# matches two Nats at once. No match here has only constant Nat arms: such
-# a match is a lookup table in the JavaScript (see refuse_table.bend).
+# matches two Nats at once. far_arm has one arm, for 300n, and a default:
+# both writers compare the number with each Nat from 0 to 299 on the way, a
+# chain of 300 tests. No match here has only constant Nat arms: such a
+# match is a lookup table in the JavaScript (see refuse_table.bend).
 import Base
 
 def grade(n: Nat) -> Nat:
@@ -45,6 +47,13 @@ def halve(n: Nat) -> Nat:
       0n
     case 2n+p:
       1n+halve(p)
+
+def far_arm(n: Nat) -> Nat:
+  match n:
+    case 300n:
+      7n
+    case other:
+      Nat.add(other, 1n)
 
 def monus(a: Nat, b: Nat) -> Nat:
   match a b:

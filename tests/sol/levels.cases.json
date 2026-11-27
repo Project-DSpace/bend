@@ -1,4 +1,13 @@
 [
+  {"fn": "far_arm", "args": [0], "expect": 1},
+  {"fn": "far_arm", "args": [1], "expect": 2},
+  {"fn": "far_arm", "args": [150], "expect": 151},
+  {"fn": "far_arm", "args": [299], "expect": 300},
+  {"fn": "far_arm", "args": [300], "expect": 7},
+  {"fn": "far_arm", "args": [301], "expect": 302},
+  {"fn": "far_arm", "args": [281474976710654], "expect": 281474976710655},
+  {"fn": "far_arm", "args": [281474976710655], "expect": {"$revert": true}},
+  {"fn": "far_arm", "args": [1000]},
   {"fn": "grade", "args": [0], "expect": 7},
   {"fn": "grade", "args": [1], "expect": 9},
   {"fn": "grade", "args": [2], "expect": 0},
