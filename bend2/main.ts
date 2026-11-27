@@ -241,6 +241,7 @@ async function cli_file(args: string[]): Promise<void> {
   let verdict = false;
   let checkup = false;
   let publish = false;
+  let rooted = false;
   let named: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i];
@@ -264,6 +265,7 @@ async function cli_file(args: string[]): Promise<void> {
       outs.push(args[i] ?? cli_fail("-o needs an output file"));
     } else if (a === "--roots") {
       i += 1;
+      rooted = true;
       roots.push(...(args[i] ?? cli_fail("--roots needs names"))
         .split(",").filter((k) => k !== ""));
     } else if (a === "--") {
@@ -297,6 +299,10 @@ async function cli_file(args: string[]): Promise<void> {
   if (checkup && outs.length !== 0) {
     cli_fail("--checkup takes no -o: a binary holds one main, so build each"
       + " import alone");
+  }
+  // --roots names the roots of a Solidity library: without one it says nothing
+  if (rooted && (file.endsWith(".html") || !outs.some((o) => o.endsWith(".sol")))) {
+    cli_fail("--roots goes with -o <out>.sol");
   }
   try {
     if (file.endsWith(".html")) {
