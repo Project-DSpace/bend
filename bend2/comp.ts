@@ -3324,8 +3324,8 @@ export function js_book(book: Bend.Book): string {
 // constructor's position in the type; else it is a pointer to that position
 // and then the live fields, in the JS writer's order. What JS writes as null
 // (a type, a proof, an erased binder) is 0. A def on a tail cycle of its own
-// is a while loop over its parameters. A construct with no exact form here is
-// refused by def: sol: <def>: <feature> is not supported.
+// is a for (;;) loop over its parameters, as in JS. A construct with no exact
+// form here is refused by def: sol: <def>: <feature> is not supported.
 
 type SolType = { ks: Name[]; box: boolean };
 
@@ -3466,7 +3466,7 @@ function sol_call(sc: Scope, k: Name, args: HTerm[]): string {
     return sol_no(sc, "a live call into the law " + Bend.name_key(k));
   }
   if (def_foreign(tld)) {
-    return sol_no(sc, "a foreign definition");
+    return sol_die(k + ": a foreign definition is not supported");
   }
   return `${name_id("$", k)}(${args.map((x) => sol_expr(sc, x)).join(", ")})`;
 }
@@ -3498,7 +3498,9 @@ function sol_expr(sc: Scope, tm: HTerm, ty0: HTerm | null = null): string {
       return sol_call(sc, (m.t as Of<"Ref">).k, m.args);
     }
     case "Ctr": {
-      sol_kind(sc, ty_adt(ty)?.k ?? "");
+      // before ctr_adt, which stops in upstream's words at an open Array
+      const ctr = FL.book.ctrs[x.k];
+      sol_kind(sc, sol_ref(ty ?? (ctr ? tele_unbind(ctr.T).ret : null)) ?? "");
       const [adt] = ctr_adt(x, ty);
       sol_kind(sc, adt.k);
       const exprs = ctr_flds(x.k, x.x).map((f) => sol_expr(sc, f));
@@ -3626,7 +3628,7 @@ function sol_def(sc: Scope, k: Name, def: Bend.Def): void {
     if (loop.length === 0) {
       return sol_func(sc, h!, def.T, params);
     }
-    block(sc, "while (true) {", () => {
+    block(sc, "for (;;) {", () => {
       const ps = live.map(([, x]) => name_local(sc, x));
       ps.forEach((p, j) => file_push(sc, `uint256 ${p} = $${j};`));
       sol_func(sc, h!, def.T, ps);
@@ -3641,10 +3643,21 @@ function sol_json(v: unknown): string {
       .map((k) => [k, x[k]])));
 }
 
-// The library <base> (a character no identifier takes is _) and its
-// description, <out>.sol.json: the roots' functions and the layout of each
-// datatype their code makes or matches (Nat and Bool are native). A root is
-// a book name, as the .mjs export keys spell it.
+// What a parameter, a result or a field holds, as host reads it: Nat, Bool,
+// a datatype's book name, or null where ty_adt names no one datatype (a type
+// variable, a function). A name SOL_NO refuses is in no layout of the
+// description: such a value is a word the library never reads.
+function sol_ref(A: HTerm | null): Name | null {
+  return ty_adt(A)?.k ?? null;
+}
+
+// The library <base> (a character no identifier takes is _; what is then no
+// identifier, or is a word Solidity reserves, is refused) and its
+// description, <out>.sol.json: each root's function with the types of its
+// live parameters and of its result, and the layout of every datatype the
+// roots' code reaches, one that only passes through too (file_book's
+// sources, closed under the fields' types). Nat and Bool are native. A root
+// is a book name, as the .mjs export keys spell it.
 export function sol_lib(book: Bend.Book, roots: Name[], base: string):
   { sol: string; meta: string } {
   FL = file_new(book, true);
@@ -3652,6 +3665,11 @@ export function sol_lib(book: Bend.Book, roots: Name[], base: string):
   roots = [...new Set(roots)];
   if (roots.length === 0) {
     return sol_die("--roots is required");
+  }
+  const lib = base.replace(/[^A-Za-z0-9_]/g, "_");
+  if (!/^[A-Za-z_]/.test(lib) || SOL_WORDS.has(lib)
+    || /^(u?int|bytes|u?fixed)\d+(x\d+)?$/.test(lib)) {
+    return sol_die(base + ": cannot name a Solidity library");
   }
   for (const k of roots) {
     const t = FL.book.tlds[k];
@@ -3673,23 +3691,76 @@ export function sol_lib(book: Bend.Book, roots: Name[], base: string):
     memo_gc();
     sol_def(sc, k, def);
   }
-  const lib = base.replace(/[^A-Za-z0-9_]/g, "_").replace(/^(?=\d|$)/, "_");
   const sol = `// SPDX-License-Identifier: Apache-2.0\npragma solidity ^0.8.20;`
-    + `\n\nlibrary ${lib} {\n${SOL_RUNTIME}\n${seg_text(sc.seg.lines, 1)
-      .map((l) => l.trimEnd()).join("\n")}}\n`;
+    + `\n\n${SOL_DUTIES}library ${lib} {\n${SOL_RUNTIME}\n${
+      seg_text(sc.seg.lines, 1).map((l) => l.trimEnd()).join("\n")}}\n`;
+  // a Set walk meets what it adds: the types the roots and the fields name
+  const ts = new Set<Name>([...FL.srcs.keys(), ...SOL_TYPES.keys()]);
+  const ref = (A: HTerm | null): Name | null => {
+    const T = sol_ref(A);
+    if (T !== null) {
+      ts.add(T);
+    }
+    return T;
+  };
+  const fns = Object.fromEntries(roots.map((k) => {
+    const { n, live } = fun_of(k);
+    return [k, { function: name_id("$", k),
+      params: live.map(([, , A]) => ref(A)),
+      result: ref(tele_fill(FL.book.tlds[k].T, Array(n).fill(DUMMY))) }];
+  }));
+  const types: Record<Name, unknown> = Object.create(null);
+  for (const T of ts) {
+    const tld = FL.book.tlds[T];
+    if (tld?.$ !== "ADT" || OPTIMIZED[T] || SOL_NO[T]) {
+      continue;
+    }
+    types[T] = { layout: sol_type(sc, T).box ? "pointer" : "position",
+      ctors: tld.c.map((c, position) => ({ name: c.k, tag: js_tag(c.k),
+        position, fields: ctr_live(c).map(([, name, A]) =>
+          ({ name, type: ref(A) })) })) };
+  }
   const meta = sol_json({
     format: "bend-sol/1",
     library: lib,
     solidity_sha256: crypto.createHash("sha256").update(sol).digest("hex"),
-    roots: Object.fromEntries(roots.map((k) => [k,
-      { function: name_id("$", k), params: fun_of(k).live.length }])),
-    types: Object.fromEntries([...SOL_TYPES].map(([T, { ks }]) => [T,
-      { ctors: ks.map((k, tag) => ({ name: js_tag(k), tag,
-        fields: ctr_live(FL.book.ctrs[k]).map(([, f]) => f) })) }])),
+    roots: fns,
+    types,
   }) + "\n";
   PROBES.length = 1;
   return { sol, meta };
 }
+
+// The words no Solidity library can take as its name: the keywords, the
+// reserved words, the units and the unsized types (a sized type is a pattern
+// in sol_lib). A word reserved only in some places is refused too.
+const SOL_WORDS = new Set(("abstract address after alias anonymous apply as"
+  + " assembly at auto bool break byte bytes calldata case catch constant"
+  + " constructor continue contract copyof days default define delete do else"
+  + " emit enum error ether event external fallback false final fixed for from"
+  + " function global gwei hex hours if immutable implements import in indexed"
+  + " inline int interface internal is layout let library macro mapping match"
+  + " memory minutes modifier mutable new now null of override partial payable"
+  + " pragma private promise public pure receive reference relocatable return"
+  + " returns revert sealed seconds sizeof static storage string struct super"
+  + " supports switch this throw transient true try type typedef typeof ufixed"
+  + " uint unchecked unicode using var view virtual weeks wei while years _")
+  .split(" "));
+
+// What the library's caller must make sure of: the head of each output.
+const SOL_DUTIES: string = String.raw`
+// This library checks none of the conditions that follow. The caller must
+// make sure of each condition before it calls a function of this library.
+// 1. An argument that is a Nat is at most 2^53 (9007199254740992). The
+//    JavaScript module (.mjs) of the same program refuses a larger number.
+// 2. An argument that is a Bool is 0 or 1.
+// 3. An argument that is a value of a datatype has the layout of the type of
+//    its parameter. The description file beside this file gives each layout.
+//    For the layout "position", the value is the position of a constructor
+//    of that type. For the layout "pointer", the value is a pointer that the
+//    runtime of this library (bend_mk0 to bend_mkn) made for a constructor
+//    of that type, and each of its fields obeys these conditions too.
+`.slice(1);
 
 // The library's runtime. A pointer is a memory address: word 0 holds the
 // constructor's position and word i + 1 its live field i. Memory is taken at

@@ -400,11 +400,14 @@ function output_conflicts(out: string, ins: Set<string>): boolean {
 }
 
 // A .sol output is a library of the defs the --roots reach, and beside it
-// <out>.json, its description.
+// <out>.json, its description. Both older files go first, so a refusal
+// leaves none to be taken for this run's.
 function cli_emit(book: Bend.Book, out: string, roots: string[] = []): void {
   if (out.endsWith(".mjs")) {
     fs.writeFileSync(out, Comp.js_lib(book, true));
   } else if (out.endsWith(".sol")) {
+    fs.rmSync(out, { force: true });
+    fs.rmSync(out + ".json", { force: true });
     const { sol, meta } = Comp.sol_lib(book, roots, path.basename(out, ".sol"));
     fs.writeFileSync(out, sol);
     fs.writeFileSync(out + ".json", meta);

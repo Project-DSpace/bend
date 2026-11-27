@@ -18,3 +18,5 @@ Files changed from upstream v2.0.39:
   bend2/main.ts    added the option --roots and the output case
                    -o <out>.sol, which writes <out>.sol and <out>.sol.json
   gates/repo.ts    raised the size cap of bend2/comp.ts from 66000 to 74000
+                   and corrected the comment that states it; added allow
+                   lines for NOTICE, gates/sol.ts and the files of tests/sol

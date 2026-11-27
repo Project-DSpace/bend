@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
-// Changed in this fork (see NOTICE): the cap of bend2/comp.ts is 74k, not 66k.
+// Changed in this fork (see NOTICE): comp.ts cap 74k, three more allow lines.
 // The shape of the repo: every tracked file must match one allow line,
 // and the capped files below stay under their ttok caps. Anything else in
 // the tree is a failure.
 //
-// THE CAPS ARE PERMANENT: bend.ts 48k, comp.ts 66k, main.ts 16k, safe.ts
-// 24k, bendtt.lean 64k, README.md 4k, GUIDE.md 8k, and no other file has a
+// THE CAPS ARE PERMANENT: bend.ts 48k, comp.ts 74k (66k upstream: here it
+// also holds the Solidity writer), main.ts 16k, safe.ts 24k, bendtt.lean
+// 64k, README.md 4k, GUIDE.md 8k, and no other file has a
 // cap. Do NOT raise, lower, add or remove a cap without Taelin's explicit
 // authorization. A file over its cap is made smaller by simplification,
 // never by moving code out.
@@ -44,6 +45,7 @@ allow("CHANGELOG.md");
 allow("README.md", 4000);
 allow("WONTFIX.txt");
 allow("LICENSE");
+allow("NOTICE");
 allow("flake.nix");
 allow("bend2/base.bend");
 allow("bend2/bend.ts", 48000);
@@ -79,7 +81,8 @@ allow(/^media\/hero(_dark)?\.gif$/);
 allow(/^media\/logo_(bend|hoc)\.png$/);
 allow(/^media\/game_[a-z_]+\.gif$/);
 allow(/^media\/slash_boss_3d\/[a-z_]+\.wav$/);
-allow(/^gates\/(_lib|_run|perf|ping|repo|test|safe|safe_node|safe_diag)\.ts$/);
+allow(/^gates\/(_lib|_run|perf|ping|repo|test|safe|safe_node|safe_diag|sol)\.ts$/);
+allow(/^tests\/sol\/[A-Za-z0-9_.-]+$/);
 allow(/^tests\/[a-z]+\/([a-z0-9-]+\/)?[A-Za-z0-9_]+\.bend$/);
 allow(/^tests\/[a-z]+\/[a-z0-9_]+\.(c|js)$/);
 allow(/^tools\/bend-fmt-lsp\/(\.gitignore|README\.md|package\.json|package-lock\.json|tsconfig\.json)$/);
