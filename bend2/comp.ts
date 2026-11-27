@@ -3623,8 +3623,12 @@ function sol_def(sc: Scope, k: Name, def: Bend.Def): void {
   }
   const params = loop.length > 0 ? live.map((_, i) => "$" + i)
     : live.map(([, x]) => name_local(sc, x));
+  // solc takes a for (;;) for a loop that may end, and warns (6321) that an
+  // unnamed result may stay unassigned: so a loop's result has a name. No
+  // local and no function is spelt bend_r.
   block(sc, `function ${name_id("$", k)}(${params.map((p) => "uint256 " + p)
-    .join(", ")}) internal pure returns (uint256) {`, () => {
+    .join(", ")}) internal pure returns (uint256${loop.length > 0 ? " bend_r"
+    : ""}) {`, () => {
     if (loop.length === 0) {
       return sol_func(sc, h!, def.T, params);
     }
