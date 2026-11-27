@@ -20,3 +20,9 @@ Files changed from upstream v2.0.39:
   gates/repo.ts    raised the size cap of bend2/comp.ts from 66000 to 74000
                    and corrected the comment that states it; added allow
                    lines for NOTICE, gates/sol.ts and the files of tests/sol
+  gates/sol.ts     added: the gate of the Solidity writer. It compares the
+                   answers of the Solidity output with the answers of the
+                   JavaScript output on cases, through forge, and checks
+                   the JavaScript output against a list of sha256
+  tests/sol/       added: the fixtures of that gate, each a .bend file with
+                   its .cases.json
